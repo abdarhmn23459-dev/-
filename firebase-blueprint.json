@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, role, status, and saved delivery addresses",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^$|^01[0125][0-9]{8}$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["customer", "agent", "admin"] },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "courierId": { "type": "string", "maxLength": 128 },
+        "addresses": { "type": "array", "description": "Up to 6 saved delivery addresses" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "phone", "email", "role", "status", "addresses", "createdAt", "updatedAt"]
+    },
+    "AgentApplication": {
+      "title": "AgentApplication",
+      "description": "Delivery agent application submitted by prospective couriers for admin review",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 11, "maxLength": 20, "pattern": "^01[0125][0-9]{8}$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "vehicle": { "type": "string", "enum": ["moto", "car", "bike"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "courierId": { "type": "string", "maxLength": 128 },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "phone", "email", "area", "vehicle", "status", "courierId", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Explicit admin RBAC membership document",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Partner storefront or restaurant",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cat": { "type": "string", "enum": ["food", "snacks", "grocery", "sweets"] },
+        "desc": { "type": "string", "maxLength": 400 },
+        "eta": { "type": "number" },
+        "fee": { "type": "number" },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "image": { "type": "string", "maxLength": 350000 },
+        "coverImage": { "type": "string", "maxLength": 520000 },
+        "open": { "type": "boolean" },
+        "ratingSum": { "type": "number" },
+        "ratingCount": { "type": "number" }
+      },
+      "required": ["name", "cat", "desc", "eta", "fee", "icon", "open", "ratingSum", "ratingCount"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product belonging to a shop",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "price": { "type": "number" },
+        "sub": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "desc": { "type": "string", "maxLength": 400 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "image": { "type": "string", "maxLength": 520000 },
+        "available": { "type": "boolean" },
+        "sizes": { "type": "array" },
+        "extras": { "type": "array" }
+      },
+      "required": ["shopId", "name", "price", "sub", "desc", "icon", "image", "available"]
+    },
+    "Courier": {
+      "title": "Courier",
+      "description": "Public courier availability and vehicle profile",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "vehicle": { "type": "string", "enum": ["moto", "car", "bike"] },
+        "status": { "type": "string", "enum": ["available", "busy"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "ratingSum": { "type": "number" },
+        "ratingCount": { "type": "number" }
+      },
+      "required": ["name", "vehicle", "status", "uid", "ratingSum", "ratingCount"]
+    },
+    "CourierPrivate": {
+      "title": "CourierPrivate",
+      "description": "Private courier contact PII (phone and linked email)",
+      "type": "object",
+      "properties": {
+        "phone": { "type": "string", "minLength": 11, "maxLength": 20, "pattern": "^01[0125][0-9]{8}$" },
+        "email": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["phone", "email"]
+    },
+    "CourierInvite": {
+      "title": "CourierInvite",
+      "description": "Maps a verified courier email to their courier document ID",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "courierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["email", "courierId"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon configuration",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[A-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["percent", "fixed"] },
+        "value": { "type": "number" },
+        "minSubtotal": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["code", "type", "value", "minSubtotal", "active"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order with delivery status lifecycle",
+      "type": "object",
+      "properties": {
+        "no": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customer": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 11, "maxLength": 20, "pattern": "^01[0125][0-9]{8}$" },
+        "address": { "type": "string", "minLength": 8, "maxLength": 400 },
+        "orderNote": { "type": "string", "maxLength": 200 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "vodafone_cash", "instapay"] },
+        "courierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courierUid": { "type": "string", "maxLength": 128 },
+        "courierName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "courierVehicle": { "type": "string", "enum": ["moto", "car", "bike"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 20 },
+        "delivery": { "type": "number" },
+        "total": { "type": "number" },
+        "status": { "type": "number" },
+        "cancelReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "times": { "type": "array" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "reviewed": { "type": "boolean" },
+        "phoneHasWhatsApp": { "type": "boolean" },
+        "whatsappPhone": { "type": "string", "maxLength": 20, "pattern": "^$|^01[0125][0-9]{8}$" },
+        "customerLocation": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "courierLocation": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+          }
+        },
+        "arrivedAtDoorAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "no", "customerId", "customer", "phone", "address", "courierId", "courierUid",
+        "courierName", "courierVehicle", "items", "subtotal", "discount", "delivery",
+        "total", "status", "createdAt", "updatedAt", "times", "reviewed"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified post-delivery review for shops and courier",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNo": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "shopIds": { "type": "array" },
+        "courierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopRating": { "type": "number" },
+        "courierRating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 300 },
+        "deliveryTimeStatus": { "type": "string", "enum": ["early", "on_time", "late"] },
+        "delayDetails": { "type": "string", "maxLength": 200 },
+        "complaint": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId", "orderNo", "customerId", "customerName", "shopIds",
+        "courierId", "shopRating", "courierRating", "comment", "createdAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer complaint, inquiry, or technical support ticket reviewed by Admin",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 20, "pattern": "^$|^01[0125][0-9]{8}$" },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["complaint", "inquiry", "support"] },
+        "orderNo": { "type": "string", "maxLength": 32 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "adminReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerId", "customerName", "customerPhone", "customerEmail", "type",
+        "orderNo", "subject", "message", "status", "adminReply", "createdAt", "updatedAt"
+      ]
+    },
+    "HelpArticle": {
+      "title": "HelpArticle",
+      "description": "Customer-only FAQ/knowledge-base entry powering the support helper robot",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "answer": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "keywords": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "enum": ["orders", "delivery", "payment", "rating", "account", "general"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "answer", "keywords", "category", "active", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Owner-managed staff/admin email invite and active toggle",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["manager"] },
+        "active": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "active", "addedBy", "createdAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global storefront configuration controlled by the platform owner",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "announcement": { "type": "string", "maxLength": 200 },
+        "supportPhone": { "type": "string", "maxLength": 20 },
+        "freeDeliveryFrom": { "type": "number" },
+        "acceptingOrders": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeName", "tagline", "announcement", "supportPhone", "freeDeliveryFrom", "acceptingOrders", "updatedAt"]
+    },
+    "SeedSentinel": {
+      "title": "SeedSentinel",
+      "description": "Tracks one-time catalog seeding",
+      "type": "object",
+      "properties": {
+        "seededAt": { "type": "string", "format": "date-time" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["seededAt", "seededBy"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile, role, approval status, and saved delivery addresses"
+    },
+    "/agent_applications/{uid}": {
+      "schema": { "$ref": "#/entities/AgentApplication" },
+      "description": "Delivery agent onboarding applications reviewed by Admin"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin role membership records"
+    },
+    "/staffInvites/{email}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Owner-controlled staff invites mapped by verified Google email"
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Global store configuration controlled by the owner"
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Marketplace shops and restaurants"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Marketplace products catalog"
+    },
+    "/couriers/{courierId}": {
+      "schema": { "$ref": "#/entities/Courier" },
+      "description": "Public courier status and vehicle metadata"
+    },
+    "/couriers/{courierId}/private/contact": {
+      "schema": { "$ref": "#/entities/CourierPrivate" },
+      "description": "Isolated courier phone and email PII"
+    },
+    "/courierInvites/{email}": {
+      "schema": { "$ref": "#/entities/CourierInvite" },
+      "description": "Verified email to courierId invite mapping"
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Promo discount coupons"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders and live status tracking"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer reviews linked 1-to-1 with delivered orders"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer complaints, inquiries, and technical support tickets"
+    },
+    "/help_articles/{articleId}": {
+      "schema": { "$ref": "#/entities/HelpArticle" },
+      "description": "Customer-help knowledge base articles for the helper robot"
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedSentinel" },
+      "description": "Admin-only system metadata such as seed sentinel"
+    }
+  }
+}

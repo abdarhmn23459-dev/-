@@ -1,0 +1,334 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-border: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+}
+
+:root.warm {
+  --surface-canvas: #fdf8ef;
+  --surface-card: #fffdf8;
+  --surface-subtle: #f7eedc;
+  --surface-border: #eadbc0;
+  --text-primary: #1f1a14;
+  --text-muted: #6d6152;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --surface-canvas: #0b1220;
+  --surface-card: #131d31;
+  --surface-subtle: #19253d;
+  --surface-border: #24324d;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "Tajawal", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+  }
+
+  html.dark body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+  }
+
+  html.warm body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Cairo", "Tajawal", system-ui, sans-serif;
+  }
+
+  h1, h2 {
+    text-wrap: balance;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input, select, textarea {
+    color-scheme: inherit;
+  }
+
+  :focus-visible {
+    outline: 3px solid rgba(234, 88, 12, 0.45);
+    outline-offset: 2px;
+  }
+}
+
+/* Soft dark tone for Leaflet map tiles only (leaves pins/controls crisp) */
+html.dark .leaflet-tile-pane {
+  filter: brightness(0.76) contrast(1.06) saturate(0.82);
+}
+
+html.dark .leaflet-control-zoom a {
+  background-color: #131d31;
+  color: #f1f5f9;
+  border-color: #24324d;
+}
+
+html.dark .leaflet-control-zoom a:hover {
+  background-color: #1e2d4a;
+}
+
+html.dark .leaflet-control-attribution {
+  background-color: rgba(11, 18, 32, 0.8);
+  color: #94a3b8;
+}
+
+html.dark .leaflet-control-attribution a {
+  color: #60a5fa;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes cart-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cart-pop {
+  0% {
+    transform: scale(0.75);
+  }
+  55% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cart-wiggle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-12deg) scale(1.12);
+  }
+  60% {
+    transform: rotate(10deg) scale(1.08);
+  }
+}
+
+.animate-cart-enter {
+  animation: cart-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cart-pop {
+  animation: cart-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cart-wiggle {
+  animation: cart-wiggle 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes header-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawer-in-left {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-header-enter {
+  animation: header-enter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer-in-left {
+  animation: drawer-in-left 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-fade {
+  animation: backdrop-fade 0.22s ease-out both;
+}
+
+/* Customer Helper Robot Mascot Animations */
+@keyframes bot-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(2px, -4px, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+  75% {
+    transform: translate3d(-2px, -3px, 0);
+  }
+}
+
+@keyframes bot-head-tilt {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  20% {
+    transform: rotate(-5.5deg) translateY(-1px);
+  }
+  45% {
+    transform: rotate(4.5deg) translateY(-1.5px);
+  }
+  70% {
+    transform: rotate(-2.5deg) translateY(0.5px);
+  }
+  85% {
+    transform: rotate(3deg) translateY(-0.5px);
+  }
+}
+
+@keyframes bot-eyes-look {
+  0%, 18%, 100% {
+    transform: translate(0px, 0px);
+  }
+  24%, 38% {
+    transform: translate(2.6px, -0.5px);
+  }
+  44%, 56% {
+    transform: translate(0px, -1.2px);
+  }
+  62%, 78% {
+    transform: translate(-2.6px, 0.3px);
+  }
+  84%, 94% {
+    transform: translate(1.2px, 0.8px);
+  }
+}
+
+@keyframes bot-eye-blink {
+  0%, 42%, 46%, 88%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  44%, 90% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes bot-antenna-glow {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes bot-panel-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes bot-aura-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.06);
+  }
+}
+
+.animate-bot-float {
+  animation: bot-float 3.8s ease-in-out infinite;
+}
+
+.animate-bot-head {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: bot-head-tilt 5.2s ease-in-out infinite;
+}
+
+.animate-bot-eyes {
+  animation: bot-eyes-look 6.4s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+
+.animate-bot-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-eye-blink 4.8s ease-in-out infinite;
+}
+
+.animate-bot-antenna {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-antenna-glow 2s ease-in-out infinite;
+}
+
+.animate-bot-panel-in {
+  animation: bot-panel-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-bot-aura {
+  animation: bot-aura-pulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
