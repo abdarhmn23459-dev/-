@@ -210,6 +210,29 @@ export interface SavedAddress {
   id: string;
   label: string;
   address: string;
+  lat?: number;
+  lng?: number;
+}
+
+export interface OrderMessage {
+  id: string;
+  orderId: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: 'customer' | 'courier' | 'admin';
+  text: string;
+  createdAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  orderId: string;
+  orderNo: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  tone: 'info' | 'success' | 'alert';
 }
 
 export interface CustomerProfile {

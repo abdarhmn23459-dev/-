@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Plus, SlidersHorizontal, Star, Truck } from 'lucide-react';
+import { Clock, Heart, Plus, SlidersHorizontal, Star, Truck } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { categoryById } from '../data/seed';
 import type { Product, Shop } from '../types/market';
@@ -7,24 +7,43 @@ import { fmtCurrency } from '../utils/format';
 import { SafeImage } from './ToastAndConfirm';
 
 export function ShopCard({ shop }: { shop: Shop }) {
-  const { shopProducts, preferences } = useMarket();
+  const { shopProducts, preferences, isFavoriteShop, toggleFavoriteShop } = useMarket();
   const cat = categoryById(shop.cat);
   const count = shopProducts(shop.id).length;
+  const fav = isFavoriteShop(shop.id);
   const avgRating = shop.ratingCount > 0 ? (shop.ratingSum / shop.ratingCount).toFixed(1) : null;
   const cardPad =
     preferences.cardHeight === 'short'
-      ? 'p-2 sm:p-3'
+      ? 'p-2.5 sm:p-3.5'
       : preferences.cardHeight === 'tall'
         ? 'p-3.5 sm:p-5 sm:min-h-[148px]'
-        : 'p-2.5 sm:p-4';
+        : 'p-3 sm:p-4';
 
   return (
-    <a
-      href={`#/shop/${shop.id}`}
-      className={`group block bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-xl sm:rounded-2xl overflow-hidden transition-all hover:border-orange-300 dark:hover:border-orange-500/50 hover:shadow-md ${
-        !shop.open ? 'opacity-75' : ''
+    <div
+      className={`card-lift group relative bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-xl sm:rounded-2xl overflow-hidden transition-all duration-200 hover:border-orange-300 dark:hover:border-orange-500/50 hover:shadow-lg ${
+        !shop.open ? 'opacity-80' : ''
       }`}
     >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFavoriteShop(shop.id);
+        }}
+        aria-label={fav ? `إزالة ${shop.name} من المفضلة` : `إضافة ${shop.name} إلى المفضلة`}
+        aria-pressed={fav}
+        className={`absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border shadow-sm transition-all duration-200 active:scale-90 ${
+          fav
+            ? 'bg-rose-500 border-rose-400 text-white animate-heart-pop'
+            : 'bg-white/90 dark:bg-[#0F1729]/85 border-slate-200/80 dark:border-[#2A3A58] text-slate-600 dark:text-slate-300 hover:text-rose-500 dark:hover:text-rose-400'
+        }`}
+      >
+        <Heart className={`w-4 h-4 ${fav ? 'fill-white' : ''}`} />
+      </button>
+
+      <a href={`#/shop/${shop.id}`} className="block">
       {shop.coverImage && (
         <div className="relative h-20 sm:h-32 bg-slate-100 dark:bg-[#19253D] overflow-hidden border-b border-slate-100 dark:border-[#24324D]">
           <SafeImage
@@ -109,6 +128,7 @@ export function ShopCard({ shop }: { shop: Shop }) {
         </div>
       </div>
     </a>
+    </div>
   );
 }
 
@@ -121,10 +141,11 @@ export function ProductCard({
   showShop?: boolean;
   onCustomize: (product: Product) => void;
 }) {
-  const { getShop, addToCart, productTotalInCart, preferences } = useMarket();
+  const { getShop, addToCart, productTotalInCart, preferences, isFavoriteProduct, toggleFavoriteProduct } = useMarket();
   const shop = getShop(product.shopId);
   if (!shop) return null;
 
+  const fav = isFavoriteProduct(product.id);
   const totalQty = productTotalInCart(product.id);
   const hasOptions = Boolean(
     (product.sizes && product.sizes.length > 0) || (product.extras && product.extras.length > 0)
@@ -138,15 +159,15 @@ export function ProductCard({
         : 'aspect-[16/10] sm:aspect-[4/3]';
   const bodyPadCls =
     preferences.cardHeight === 'short'
-      ? 'p-2 sm:p-3'
+      ? 'p-2.5 sm:p-3'
       : preferences.cardHeight === 'tall'
         ? 'p-3 sm:p-5'
         : 'p-2.5 sm:p-4';
 
   return (
     <article
-      className={`bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all hover:shadow-md ${
-        !canOrder ? 'opacity-75' : ''
+      className={`card-lift group bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-xl sm:rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:border-orange-300 dark:hover:border-orange-500/50 hover:shadow-lg ${
+        !canOrder ? 'opacity-80' : ''
       }`}
     >
       <div className={`relative ${aspectCls} bg-slate-100 dark:bg-[#19253D] overflow-hidden`}>
@@ -154,16 +175,29 @@ export function ProductCard({
           src={product.image}
           alt={product.name}
           fallbackIcon={product.icon}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           fallbackClassName="w-full h-full text-3xl sm:text-5xl"
         />
+        <button
+          type="button"
+          onClick={() => toggleFavoriteProduct(product.id)}
+          aria-label={fav ? `إزالة ${product.name} من المفضلة` : `إضافة ${product.name} إلى المفضلة`}
+          aria-pressed={fav}
+          className={`absolute top-2 left-2 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md border shadow-sm transition-all duration-200 active:scale-90 ${
+            fav
+              ? 'bg-rose-500 border-rose-400 text-white animate-heart-pop'
+              : 'bg-white/90 dark:bg-[#0F1729]/85 border-slate-200/80 dark:border-[#2A3A58] text-slate-600 dark:text-slate-300 hover:text-rose-500 dark:hover:text-rose-400'
+          }`}
+        >
+          <Heart className={`w-3.5 h-3.5 ${fav ? 'fill-white' : ''}`} />
+        </button>
         {!product.available && (
-          <span className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 bg-slate-900 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md">
+          <span className="absolute top-2 right-2 bg-slate-900 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md">
             غير متوفر
           </span>
         )}
         {totalQty > 0 && canOrder && (
-          <span className="absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 bg-orange-600 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md tabular-nums">
+          <span className="absolute bottom-2 left-2 bg-orange-600 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md shadow-sm tabular-nums">
             في السلة: {totalQty}
           </span>
         )}

@@ -8,6 +8,7 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  MessageSquareText,
   Navigation,
   Phone,
   Radio,
@@ -24,6 +25,7 @@ import {
   haversineMeters,
 } from '../utils/whatsapp';
 import { CourierNavigationModal, LiveOrderMap } from './LocationMap';
+import { OrderMessagesPanel } from './OrderMessagesPanel';
 import { OrderStepper } from './OrderStepper';
 import { PaymentMethodBadge } from './PaymentLogos';
 
@@ -48,6 +50,7 @@ export function CourierView() {
   const [arrivingOrderId, setArrivingOrderId] = useState<string | null>(null);
   const [sendingGpsId, setSendingGpsId] = useState<string | null>(null);
   const [navModalOrderId, setNavModalOrderId] = useState<string | null>(null);
+  const [openChatOrderId, setOpenChatOrderId] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const lastSentRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
 
@@ -475,9 +478,24 @@ export function CourierView() {
                         <Radio className={`w-3.5 h-3.5 ${liveOrderId === order.id ? 'animate-pulse' : ''}`} />
                         <span>
                           {liveOrderId === order.id
-                            ? 'بث موقعك نشط (إيقاف)'
-                            : 'تفعيل البث المباشر (GPS)'}
+                            ? 'مشاركة موقعك نشطة (إيقاف)'
+                            : 'مشاركة موقعي للعميل'}
                         </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenChatOrderId((prev) => (prev === order.id ? null : order.id))
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                          openChatOrderId === order.id
+                            ? 'bg-orange-600 border-orange-600 text-white'
+                            : 'bg-orange-50 dark:bg-orange-500/15 border-orange-200 dark:border-orange-500/30 text-orange-800 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-500/25'
+                        }`}
+                      >
+                        <MessageSquareText className="w-3.5 h-3.5" />
+                        <span>{openChatOrderId === order.id ? 'إخفاء الرسائل' : 'رسائل العميل'}</span>
                       </button>
 
                       <button
@@ -518,6 +536,15 @@ export function CourierView() {
                       />
                     )}
                   </div>
+
+                  {openChatOrderId === order.id && (
+                    <OrderMessagesPanel
+                      orderId={order.id}
+                      viewerRole={session.isAdmin && !session.courierId ? 'admin' : 'courier'}
+                      orderActive
+                      compact
+                    />
+                  )}
 
                   <div className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 space-y-1">
                     {order.items.map((item, idx) => (

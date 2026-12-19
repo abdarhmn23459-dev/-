@@ -72,6 +72,12 @@ export function CheckoutModal({
     }
     if (!address && customer.addresses[0]?.address) {
       setAddress(customer.addresses[0].address);
+      if (
+        typeof customer.addresses[0].lat === 'number' &&
+        typeof customer.addresses[0].lng === 'number'
+      ) {
+        setCustomerLocation({ lat: customer.addresses[0].lat, lng: customer.addresses[0].lng });
+      }
     }
   }, [address, customer.addresses, customer.name, customer.phone, name, phone, session.displayName]);
 
@@ -338,11 +344,23 @@ export function CheckoutModal({
                   >
                     <button
                       type="button"
-                      onClick={() => setAddress(addr.address)}
+                      onClick={() => {
+                        setAddress(addr.address);
+                        if (typeof addr.lat === 'number' && typeof addr.lng === 'number') {
+                          setCustomerLocation({ lat: addr.lat, lng: addr.lng });
+                          notify(`تم اختيار «${addr.label}» وتحديد موقعه على الخريطة`, 'ok');
+                        }
+                      }}
                       className="inline-flex items-center gap-1"
                     >
                       <MapPin className="w-3.5 h-3.5" />
                       <span>{addr.label}</span>
+                      {typeof addr.lat === 'number' && typeof addr.lng === 'number' && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-emerald-500"
+                          title="موقع محفوظ على الخريطة"
+                        />
+                      )}
                     </button>
                     <button
                       type="button"
@@ -404,10 +422,10 @@ export function CheckoutModal({
                 </span>
                 <div>
                   <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                    موقع التوصيل على الخريطة (لايف لوكيشن)
+                    موقع التوصيل على الخريطة
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    يساعد المندوب في الوصول إليك أسرع ويتيح لك تتبّع خط سيره لحظياً
+                  <div className="text-xs text-slate-600 dark:text-slate-300">
+                    يساعد المندوب في الوصول إليك أسرع ويتيح لك متابعة خط سيره مباشرة
                   </div>
                 </div>
               </div>
@@ -429,14 +447,14 @@ export function CheckoutModal({
                   {showMapPicker
                     ? 'إخفاء الخريطة'
                     : customerLocation
-                      ? 'تعديل الدبوس'
+                      ? 'تعديل الموقع'
                       : 'الخريطة'}
                 </button>
               </div>
             </div>
             {customerLocation && !showMapPicker && (
-              <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-2.5 py-1.5 inline-block tabular-nums">
-                ✓ تم حفظ موقع التوصيل ({customerLocation.lat.toFixed(4)}, {customerLocation.lng.toFixed(4)})
+              <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-3 py-1.5 inline-block">
+                ✓ تم تحديد موقع التوصيل بدقة على الخريطة
               </div>
             )}
             {showMapPicker && (

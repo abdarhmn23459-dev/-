@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Clock, Search, Share2, Star, Truck } from 'lucide-react';
+import { ArrowRight, Clock, Heart, Search, Share2, Star, Truck } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { CATEGORIES, categoryById } from '../data/seed';
 import type { CategoryId, Product } from '../types/market';
@@ -217,7 +217,7 @@ export function ShopView({
   onCustomizeProduct: (p: Product) => void;
   onGoBack?: () => void;
 }) {
-  const { db, getShop, shopProducts, preferences, shareApp, session } = useMarket();
+  const { db, getShop, shopProducts, preferences, shareApp, session, isFavoriteShop, toggleFavoriteShop } = useMarket();
   const [query, setQuery] = useState('');
   const [selectedSub, setSelectedSub] = useState('all');
   const containerCls =
@@ -360,20 +360,35 @@ export function ShopView({
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              void shareApp({
-                title: shop.name,
-                text: `اطلب من ${shop.name} عبر سريع ماركت`,
-                hash: `#/shop/${shop.id}`,
-              })
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#19253D] hover:bg-slate-100 dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-bold shrink-0"
-          >
-            <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            مشاركة المحل
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleFavoriteShop(shop.id)}
+              aria-pressed={isFavoriteShop(shop.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-bold transition-colors ${
+                isFavoriteShop(shop.id)
+                  ? 'border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                  : 'border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#19253D] hover:bg-slate-100 dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isFavoriteShop(shop.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+              <span>{isFavoriteShop(shop.id) ? 'في المفضلة' : 'مفضلة'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void shareApp({
+                  title: shop.name,
+                  text: `اطلب من ${shop.name} عبر سريع ماركت`,
+                  hash: `#/shop/${shop.id}`,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg sm:rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#19253D] hover:bg-slate-100 dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-bold shrink-0"
+            >
+              <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              مشاركة المحل
+            </button>
+          </div>
         </div>
       </header>
 

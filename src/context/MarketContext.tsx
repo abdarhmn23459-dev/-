@@ -38,6 +38,7 @@ import type {
   AccountStatus,
   AdminMember,
   AgentApplication,
+  AppNotification,
   AppPreferences,
   AuthSession,
   CartLine,
@@ -238,10 +239,20 @@ interface MarketContextValue {
   agentApplications: AgentApplication[];
   registeredCustomers: RegisteredCustomer[];
   toasts: ToastMessage[];
+  notifications: AppNotification[];
+  unreadNotificationsCount: number;
+  markNotificationsRead: () => void;
+  clearNotifications: () => void;
   confirmState: ConfirmDialogState | null;
   notify: (text: string, tone?: 'default' | 'ok' | 'err') => void;
   askConfirm: (opts: ConfirmDialogState) => void;
   closeConfirm: () => void;
+  favoriteShopIds: string[];
+  favoriteProductIds: string[];
+  toggleFavoriteShop: (shopId: string) => void;
+  toggleFavoriteProduct: (productId: string) => void;
+  isFavoriteShop: (shopId: string) => boolean;
+  isFavoriteProduct: (productId: string) => boolean;
   updatePreferences: (patch: Partial<AppPreferences>) => void;
   toggleDarkMode: () => void;
   resetPreferences: () => void;
@@ -325,7 +336,7 @@ interface MarketContextValue {
   saveCustomerProfile: (
     name: string,
     phone: string,
-    newAddress?: { label: string; address: string }
+    newAddress?: { label: string; address: string; lat?: number; lng?: number }
   ) => Promise<void>;
   removeSavedAddress: (addrId: string) => Promise<void>;
   placeOrder: (payload: {
@@ -344,6 +355,7 @@ interface MarketContextValue {
   updateOrderCustomerLocation: (orderId: string, loc: GeoPoint) => Promise<boolean>;
   updateCourierLocation: (orderId: string, lat: number, lng: number) => Promise<boolean>;
   markCourierArrivedAtDoor: (orderId: string) => Promise<boolean>;
+  sendOrderMessage: (orderId: string, text: string) => Promise<boolean>;
   cancelOrder: (orderId: string, reason?: string) => Promise<boolean>;
   reorderFromOrder: (orderId: string) => void;
   submitReview: (payload: {
@@ -601,8 +613,13 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [favoriteShopIds, setFavoriteShopIds] = useState<string[]>([]);
+  const [favoriteProductIds, setFavoriteProductIds] = useState<string[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
   const prevActiveOrderCountRef = useRef<number | null>(null);
+  const prevOrderSnapshotsRef = useRef<Map<string, { status: OrderStatus; arrived: boolean }> | null>(null);
+  const prevNotifUidRef = useRef<string | null>(null);
   const registrationModeRef = useRef<'customer' | 'agent' | null>(null);
 
   const notify = useCallback((text: string, tone: 'default' | 'ok' | 'err' = 'default') => {
@@ -1553,16 +1570,200 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
     );
   }, [adminOrders, courierOrders, customerOrders, session.isAdmin]);
 
-  // Live incoming order audio alert for Admin / Courier
+  // Load per-user Favorites from localStorage
   useEffect(() => {
-    if (!session.authReady || !session.uid) return;
-    if (!session.isAdmin && !session.courierId) return;
-    const activeCount = orders.filter((o) => o.status >= 0 && o.status < 3).length;
-    if (prevActiveOrderCountRef.current !== null && activeCount > prevActiveOrderCountRef.current) {
-      playSound('alert', preferences.soundVolume, preferences.soundEnabled);
+    if (!session.uid) {
+      setFavoriteShopIds([]);
+      setFavoriteProductIds([]);
+      return;
     }
-    prevActiveOrderCountRef.current = activeCount;
-  }, [orders, preferences.soundEnabled, preferences.soundVolume, session.authReady, session.courierId, session.isAdmin, session.uid]);
+    try {
+      const raw = localStorage.getItem(`sari3_favorites_${session.uid}`);
+      if (!raw) {
+        setFavoriteShopIds([]);
+        setFavoriteProductIds([]);
+        return;
+      }
+      const parsed = JSON.parse(raw) as { shops?: unknown; products?: unknown };
+      setFavoriteShopIds(
+        Array.isArray(parsed.shops) ? parsed.shops.filter((x): x is string => typeof x === 'string') : []
+      );
+      setFavoriteProductIds(
+        Array.isArray(parsed.products)
+          ? parsed.products.filter((x): x is string => typeof x === 'string')
+          : []
+      );
+    } catch {
+      setFavoriteShopIds([]);
+      setFavoriteProductIds([]);
+    }
+  }, [session.uid]);
+
+  const persistFavorites = useCallback(
+    (nextShops: string[], nextProducts: string[]) => {
+      if (!session.uid) return;
+      try {
+        localStorage.setItem(
+          `sari3_favorites_${session.uid}`,
+          JSON.stringify({ shops: nextShops, products: nextProducts })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [session.uid]
+  );
+
+  const toggleFavoriteShop = useCallback(
+    (shopId: string) => {
+      setFavoriteShopIds((prev) => {
+        const exists = prev.includes(shopId);
+        const next = exists ? prev.filter((id) => id !== shopId) : [shopId, ...prev];
+        persistFavorites(next, favoriteProductIds);
+        notify(exists ? 'تمت الإزالة من المفضلة' : 'تمت إضافة المحل إلى المفضلة', exists ? 'default' : 'ok');
+        return next;
+      });
+    },
+    [favoriteProductIds, notify, persistFavorites]
+  );
+
+  const toggleFavoriteProduct = useCallback(
+    (productId: string) => {
+      setFavoriteProductIds((prev) => {
+        const exists = prev.includes(productId);
+        const next = exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
+        persistFavorites(favoriteShopIds, next);
+        notify(exists ? 'تمت الإزالة من المفضلة' : 'تمت إضافة المنتج إلى المفضلة', exists ? 'default' : 'ok');
+        return next;
+      });
+    },
+    [favoriteShopIds, notify, persistFavorites]
+  );
+
+  const isFavoriteShop = useCallback(
+    (shopId: string) => favoriteShopIds.includes(shopId),
+    [favoriteShopIds]
+  );
+
+  const isFavoriteProduct = useCallback(
+    (productId: string) => favoriteProductIds.includes(productId),
+    [favoriteProductIds]
+  );
+
+  const pushNotification = useCallback(
+    (item: Omit<AppNotification, 'id' | 'createdAt' | 'read'>) => {
+      setNotifications((prev) => [
+        {
+          ...item,
+          id: uid('ntf_'),
+          createdAt: new Date().toISOString(),
+          read: false,
+        },
+        ...prev,
+      ].slice(0, 25));
+    },
+    []
+  );
+
+  const markNotificationsRead = useCallback(() => {
+    setNotifications((prev) => (prev.some((n) => !n.read) ? prev.map((n) => ({ ...n, read: true })) : prev));
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  // Live incoming order audio alert for Admin / Courier + Instant in-app notifications for status changes
+  useEffect(() => {
+    if (!session.authReady || !session.uid) {
+      prevOrderSnapshotsRef.current = null;
+      prevActiveOrderCountRef.current = null;
+      prevNotifUidRef.current = null;
+      setNotifications([]);
+      return;
+    }
+
+    if (prevNotifUidRef.current !== session.uid) {
+      prevNotifUidRef.current = session.uid;
+      prevOrderSnapshotsRef.current = null;
+      prevActiveOrderCountRef.current = null;
+      setNotifications([]);
+    }
+
+    if (session.isAdmin || session.courierId) {
+      const activeCount = orders.filter((o) => o.status >= 0 && o.status < 3).length;
+      if (prevActiveOrderCountRef.current !== null && activeCount > prevActiveOrderCountRef.current) {
+        playSound('alert', preferences.soundVolume, preferences.soundEnabled);
+        const newest = orders.find((o) => o.status === 0);
+        if (newest) {
+          pushNotification({
+            orderId: newest.id,
+            orderNo: newest.no,
+            title: 'طلب جديد وارد',
+            body: `${newest.customer} — ${newest.address}`,
+            tone: 'alert',
+          });
+        }
+      }
+      prevActiveOrderCountRef.current = activeCount;
+    }
+
+    const prevMap = prevOrderSnapshotsRef.current;
+    const nextMap = new Map<string, { status: OrderStatus; arrived: boolean }>();
+    for (const o of orders) {
+      nextMap.set(o.id, { status: o.status, arrived: Boolean(o.arrivedAtDoorAt) });
+      if (!prevMap) continue;
+      const before = prevMap.get(o.id);
+      if (!before) continue;
+      const isMyCustomerOrder = o.customerId === session.uid;
+      if (!isMyCustomerOrder && !session.isAdmin) continue;
+
+      if (before.status !== o.status) {
+        const label = STATUS_LABELS[o.status] || 'تم التحديث';
+        const tone: AppNotification['tone'] =
+          o.status === 3 ? 'success' : o.status === -1 ? 'alert' : 'info';
+        pushNotification({
+          orderId: o.id,
+          orderNo: o.no,
+          title: `تحديث الطلب ${o.no}`,
+          body: `الحالة الآن: ${label}`,
+          tone,
+        });
+        if (isMyCustomerOrder) {
+          notify(`تحديث الطلب ${o.no}: ${label}`, o.status === -1 ? 'err' : 'ok');
+          playSound(o.status === 3 ? 'success' : 'order', preferences.soundVolume, preferences.soundEnabled);
+        }
+      } else if (!before.arrived && Boolean(o.arrivedAtDoorAt)) {
+        pushNotification({
+          orderId: o.id,
+          orderNo: o.no,
+          title: `المندوب وصل أمام الباب!`,
+          body: `المندوب ${o.courierName} بانتظارك لاستلام الطلب ${o.no}`,
+          tone: 'success',
+        });
+        if (isMyCustomerOrder) {
+          notify(`المندوب ${o.courierName} وصل أمام الباب الآن!`, 'ok');
+          playSound('alert', preferences.soundVolume, preferences.soundEnabled);
+        }
+      }
+    }
+    prevOrderSnapshotsRef.current = nextMap;
+  }, [
+    notify,
+    orders,
+    preferences.soundEnabled,
+    preferences.soundVolume,
+    pushNotification,
+    session.authReady,
+    session.courierId,
+    session.isAdmin,
+    session.uid,
+  ]);
 
   const marketDb: MarketDB = useMemo(
     () => ({
@@ -2096,7 +2297,11 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
 
   // Customer Profile
   const saveCustomerProfile = useCallback(
-    async (name: string, phone: string, newAddress?: { label: string; address: string }) => {
+    async (
+      name: string,
+      phone: string,
+      newAddress?: { label: string; address: string; lat?: number; lng?: number }
+    ) => {
       if (!session.uid) return;
       const path = `users/${session.uid}`;
       const userRef = doc(firestoreDb, 'users', session.uid);
@@ -2104,12 +2309,31 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
       let addresses = [...customer.addresses];
       if (newAddress && newAddress.address.trim()) {
         const cleanAddr = newAddress.address.trim().slice(0, 400);
-        const exists = addresses.some((a) => a.address.trim() === cleanAddr);
-        if (!exists) {
+        const hasCoords =
+          typeof newAddress.lat === 'number' &&
+          typeof newAddress.lng === 'number' &&
+          Number.isFinite(newAddress.lat) &&
+          Number.isFinite(newAddress.lng);
+        const existingIdx = addresses.findIndex((a) => a.address.trim() === cleanAddr);
+        if (existingIdx >= 0) {
+          if (hasCoords) {
+            addresses[existingIdx] = {
+              ...addresses[existingIdx],
+              lat: Number(newAddress.lat!.toFixed(6)),
+              lng: Number(newAddress.lng!.toFixed(6)),
+            };
+          }
+        } else {
           const entry: SavedAddress = {
             id: uid('addr_'),
             label: (newAddress.label.trim() || 'عنوان محفوظ').slice(0, 60),
             address: cleanAddr,
+            ...(hasCoords
+              ? {
+                  lat: Number(newAddress.lat!.toFixed(6)),
+                  lng: Number(newAddress.lng!.toFixed(6)),
+                }
+              : {}),
           };
           addresses = [entry, ...addresses].slice(0, 6);
         }
@@ -2329,7 +2553,12 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         name,
         phone,
         payload.saveAddressLabel !== undefined
-          ? { label: payload.saveAddressLabel, address }
+          ? {
+              label: payload.saveAddressLabel,
+              address,
+              lat: payload.customerLocation?.lat,
+              lng: payload.customerLocation?.lng,
+            }
           : undefined
       );
 
@@ -2846,6 +3075,61 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [notify, orders, preferences.soundEnabled, preferences.soundVolume, session.uid]
+  );
+
+  const sendOrderMessage = useCallback(
+    async (orderId: string, text: string) => {
+      const uidVal = session.uid;
+      if (!uidVal) return false;
+      const cleanText = text.trim().slice(0, 300);
+      if (!cleanText) return false;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order || order.status < 0 || order.status >= 3) {
+        notify('لا يمكن إرسال رسالة بعد انتهاء أو إلغاء الطلب', 'err');
+        return false;
+      }
+
+      const senderRole: 'customer' | 'courier' | 'admin' = session.isAdmin
+        ? 'admin'
+        : order.courierUid === uidVal
+          ? 'courier'
+          : 'customer';
+      const senderName = (
+        senderRole === 'courier'
+          ? order.courierName || session.displayName || 'المندوب'
+          : senderRole === 'admin'
+            ? session.displayName || 'الإدارة'
+            : customer.name || session.displayName || order.customer || 'العميل'
+      ).slice(0, 100);
+
+      const messageId = uid('msg_');
+      const path = `orders/${orderId}/messages/${messageId}`;
+      try {
+        await setDoc(doc(firestoreDb, 'orders', orderId, 'messages', messageId), {
+          orderId,
+          senderUid: uidVal,
+          senderName,
+          senderRole,
+          text: cleanText,
+          createdAt: serverTimestamp(),
+        });
+        playSound('cart', preferences.soundVolume, preferences.soundEnabled);
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+        return false;
+      }
+    },
+    [
+      customer.name,
+      notify,
+      orders,
+      preferences.soundEnabled,
+      preferences.soundVolume,
+      session.displayName,
+      session.isAdmin,
+      session.uid,
+    ]
   );
 
   // Courier & Admin Order Lifecycle
@@ -3864,10 +4148,20 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         agentApplications,
         registeredCustomers,
         toasts,
+        notifications,
+        unreadNotificationsCount,
+        markNotificationsRead,
+        clearNotifications,
         confirmState,
         notify,
         askConfirm,
         closeConfirm,
+        favoriteShopIds,
+        favoriteProductIds,
+        toggleFavoriteShop,
+        toggleFavoriteProduct,
+        isFavoriteShop,
+        isFavoriteProduct,
         updatePreferences,
         toggleDarkMode,
         resetPreferences,
@@ -3901,6 +4195,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         updateOrderCustomerLocation,
         updateCourierLocation,
         markCourierArrivedAtDoor,
+        sendOrderMessage,
         cancelOrder,
         reorderFromOrder,
         submitReview,

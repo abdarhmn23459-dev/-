@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ClipboardList,
+  Crosshair,
   LogOut,
   Mail,
   MapPin,
@@ -14,6 +15,7 @@ import {
   User,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { reverseGeocodeArabic } from '../utils/routing';
 
 export function AccountView({
   onOpenSettings,
@@ -43,6 +45,8 @@ export function AccountView({
 
   const [addrLabel, setAddrLabel] = useState('المنزل');
   const [addrValue, setAddrValue] = useState('');
+  const [addrCoords, setAddrCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locatingAddr, setLocatingAddr] = useState(false);
   const [addrErr, setAddrErr] = useState('');
   const [savingAddr, setSavingAddr] = useState(false);
 
@@ -73,6 +77,38 @@ export function AccountView({
     }
   };
 
+  const handleLocateForAddress = () => {
+    if (!navigator.geolocation) {
+      notify('المتصفح لا يدعم تحديد الموقع تلقائياً.', 'err');
+      return;
+    }
+    setLocatingAddr(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setAddrCoords({ lat, lng });
+        try {
+          const resolved = await reverseGeocodeArabic({ lat, lng });
+          if (resolved) {
+            setAddrValue((prev) => (prev.trim().length < 8 ? resolved : prev));
+            setAddrErr('');
+            notify('تم تحديد موقعك وعنوانك بنجاح', 'ok');
+          } else {
+            notify('تم التقاط موقعك على الخريطة بنجاح', 'ok');
+          }
+        } finally {
+          setLocatingAddr(false);
+        }
+      },
+      () => {
+        setLocatingAddr(false);
+        notify('تعذر تحديد موقعك. تأكد من السماح بالوصول للموقع.', 'err');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
+    );
+  };
+
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingAddr) return;
@@ -87,8 +123,10 @@ export function AccountView({
       await saveCustomerProfile(name || customer.name || 'عميل', phone || customer.phone, {
         label: addrLabel.trim() || 'عنوان محفوظ',
         address: cleanAddr,
+        ...(addrCoords ? { lat: addrCoords.lat, lng: addrCoords.lng } : {}),
       });
       setAddrValue('');
+      setAddrCoords(null);
       notify('تم حفظ العنوان في حسابك بنجاح', 'ok');
     } finally {
       setSavingAddr(false);
@@ -275,8 +313,17 @@ export function AccountView({
                     <div className="flex items-start gap-2 min-w-0">
                       <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-600 dark:text-orange-400 mt-0.5 shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-[11px] sm:text-xs font-extrabold text-slate-900 dark:text-slate-100">{addr.label}</div>
-                        <div className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 mt-0.5 break-words">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                            {addr.label}
+                          </div>
+                          {typeof addr.lat === 'number' && typeof addr.lng === 'number' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                              موقع محدد على الخريطة
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 break-words">
                           {addr.address}
                         </div>
                       </div>
@@ -329,14 +376,31 @@ export function AccountView({
                 </div>
               </div>
               {addrErr && <p className="text-xs font-bold text-red-600 dark:text-red-400">{addrErr}</p>}
-              <button
-                type="submit"
-                disabled={savingAddr}
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-slate-900 dark:bg-orange-600 hover:bg-slate-800 dark:hover:bg-orange-700 disabled:opacity-60 text-white text-xs font-bold"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{savingAddr ? 'جاري الإضافة...' : 'إضافة عنوان جديد'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingAddr}
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-slate-900 dark:bg-orange-600 hover:bg-slate-800 dark:hover:bg-orange-700 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{savingAddr ? 'جاري الإضافة...' : 'إضافة عنوان جديد'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={locatingAddr}
+                  onClick={handleLocateForAddress}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+                >
+                  <Crosshair className={`w-3.5 h-3.5 ${locatingAddr ? 'animate-spin' : ''}`} />
+                  <span>
+                    {locatingAddr
+                      ? 'جاري تحديد موقعك...'
+                      : addrCoords
+                        ? 'تم حفظ موقعك ✓'
+                        : 'استخدم موقعي الحالي'}
+                  </span>
+                </button>
+              </div>
             </form>
           </section>
         </div>

@@ -2,16 +2,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LogOut, Menu, Moon, Settings, Share2, ShoppingBag, Sun, User, X } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import type { AppRoute } from '../types/market';
+import { NotificationsBell } from './NotificationsBell';
 
 export function Header({
   route,
   onOpenCart,
   onOpenSettings,
+  onSelectOrder,
   hideCartButton = false,
 }: {
   route: AppRoute;
   onOpenCart: () => void;
   onOpenSettings: () => void;
+  onSelectOrder?: (orderId: string) => void;
   hideCartButton?: boolean;
 }) {
   const {
@@ -183,6 +186,8 @@ export function Header({
               </span>
             </button>
           )}
+
+          {session.uid && <NotificationsBell onSelectOrder={onSelectOrder} />}
 
           <button
             type="button"

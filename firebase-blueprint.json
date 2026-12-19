@@ -276,6 +276,20 @@
       },
       "required": ["storeName", "tagline", "announcement", "supportPhone", "freeDeliveryFrom", "acceptingOrders", "updatedAt"]
     },
+    "OrderMessage": {
+      "title": "OrderMessage",
+      "description": "Quick chat message exchanged between customer, assigned courier, and admin for an active order",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["customer", "courier", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
     "SeedSentinel": {
       "title": "SeedSentinel",
       "description": "Tracks one-time catalog seeding",
@@ -335,6 +349,10 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
       "description": "Customer orders and live status tracking"
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/OrderMessage" },
+      "description": "Quick chat messages between customer, assigned courier, and admin on an active order"
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },

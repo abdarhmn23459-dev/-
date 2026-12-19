@@ -11,6 +11,7 @@ import { CourierView } from './components/CourierView';
 import { DraggableFloatingCart } from './components/DraggableFloatingCart';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { OrderDetailsModal } from './components/OrderDetailsModal';
 import { OrdersView } from './components/OrdersView';
 import { ProductOptionsModal } from './components/ProductOptionsModal';
@@ -337,11 +338,17 @@ function MarketShell() {
         route={effectiveRoute}
         onOpenCart={() => setCartOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onSelectOrder={(orderId) => setTrackingModal({ orderId, fresh: false })}
         hideCartButton={showFloatingCart}
       />
 
-      <main id="main-content" className="flex-1">
-        {effectiveRoute.name === 'home' && <HomeView />}
+      <main id="main-content" className="flex-1 animate-view-enter" key={effectiveRoute.name === 'cat' || effectiveRoute.name === 'search' || effectiveRoute.name === 'shop' ? `${effectiveRoute.name}-${effectiveRoute.arg}` : effectiveRoute.name}>
+        {effectiveRoute.name === 'home' && (
+          <HomeView
+            onCustomizeProduct={setCustomizingProduct}
+            onOpenCart={() => setCartOpen(true)}
+          />
+        )}
         {effectiveRoute.name === 'cat' && (
           <BrowseView
             key={`cat-${effectiveRoute.arg}`}
@@ -401,7 +408,7 @@ function MarketShell() {
         )}
       </main>
 
-      <footer className="mt-6 sm:mt-12 bg-white dark:bg-[#101829] border-t border-slate-200 dark:border-[#22304A] py-4 sm:py-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400 transition-colors duration-150">
+      <footer className="mt-6 sm:mt-12 bg-white dark:bg-[#101829] border-t border-slate-200 dark:border-[#22304A] pt-4 pb-24 sm:py-6 text-xs sm:text-sm text-slate-600 dark:text-slate-300 transition-colors duration-150">
         <div className={`${containerCls} mx-auto px-3 sm:px-6 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4`}>
           <div>
             <strong className="text-slate-900 dark:text-slate-100">{storeSettings.storeName}</strong> —{' '}
@@ -527,6 +534,7 @@ function MarketShell() {
           <CompleteProfileModal onClose={() => setPhonePromptDismissed(true)} />
         )}
 
+      <MobileBottomNav route={effectiveRoute} onOpenCart={() => setCartOpen(true)} />
       <ConfirmModal />
       <ToastContainer />
     </div>

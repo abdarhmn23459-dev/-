@@ -21,6 +21,7 @@ import {
   getOrderWhatsAppPhone,
 } from '../utils/whatsapp';
 import { DeliveryLocationPicker, LiveOrderMap } from './LocationMap';
+import { OrderMessagesPanel } from './OrderMessagesPanel';
 import { OrderStepper } from './OrderStepper';
 import { PaymentMethodBadge } from './PaymentLogos';
 import { ModalShell } from './ToastAndConfirm';
@@ -281,7 +282,7 @@ export function OrderDetailsModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                <span>التتبع المباشر لمسار الطلب (لايف لوكيشن)</span>
+                <span>تتبع مسار طلبك مباشرة على الخريطة</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -334,6 +335,15 @@ export function OrderDetailsModal({
               <LiveOrderMap order={order} heightClass="h-64" viewer="customer" />
             )}
           </div>
+        )}
+
+        {/* Quick Messages between Customer and Courier */}
+        {isActive && (
+          <OrderMessagesPanel
+            orderId={order.id}
+            viewerRole="customer"
+            orderActive={isActive}
+          />
         )}
 
         <div className="grid sm:grid-cols-2 gap-3">

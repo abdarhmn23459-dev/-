@@ -46,7 +46,7 @@ export function ToastContainer() {
 
   return (
     <div
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none max-w-[92vw]"
+      className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none max-w-[92vw]"
       aria-live="polite"
     >
       {toasts.map((t) => (
@@ -80,7 +80,7 @@ export function ConfirmModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4"
+      className="animate-backdrop-fade fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closeConfirm();
       }}
@@ -88,7 +88,7 @@ export function ConfirmModal() {
       <div
         role="dialog"
         aria-modal="true"
-        className="bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl w-full max-w-md shadow-xl p-6 text-center"
+        className="animate-modal-pop bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl w-full max-w-md shadow-xl p-6 text-center"
       >
         <div className="mx-auto mb-3 w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center">
           <AlertTriangle className="w-6 h-6" />
@@ -145,7 +145,7 @@ export function ModalShell({
 }) {
   return (
     <div
-      className="fixed inset-0 z-40 bg-slate-950/50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="animate-backdrop-fade fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -153,7 +153,7 @@ export function ModalShell({
       <div
         role="dialog"
         aria-modal="true"
-        className={`bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl w-full ${maxWidth} my-auto shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100`}
+        className={`animate-modal-pop bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl w-full ${maxWidth} my-auto shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100`}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#24324D]">
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h2>

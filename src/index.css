@@ -26,8 +26,8 @@
   --surface-card: #131d31;
   --surface-subtle: #19253d;
   --surface-border: #24324d;
-  --text-primary: #f1f5f9;
-  --text-muted: #94a3b8;
+  --text-primary: #f8fafc;
+  --text-muted: #a6b4c8;
 }
 
 @layer base {
@@ -322,6 +322,363 @@ html.dark .leaflet-control-attribution a {
 
 .animate-bot-aura {
   animation: bot-aura-pulse 2.8s ease-in-out infinite;
+}
+
+/* Hero Section Animations */
+@keyframes hero-fade-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.985);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes hero-chip-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-text-shimmer {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+
+@keyframes hero-underline-draw {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes hero-sheen {
+  0%, 58% {
+    transform: translateX(160%) skewX(-22deg);
+    opacity: 0;
+  }
+  66% {
+    opacity: 0.7;
+  }
+  84%, 100% {
+    transform: translateX(-180%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hero-search-glow {
+  0%, 100% {
+    box-shadow: 0 12px 30px -10px rgba(234, 88, 12, 0.25), 0 0 0 0 rgba(251, 146, 60, 0);
+  }
+  50% {
+    box-shadow: 0 16px 38px -8px rgba(234, 88, 12, 0.42), 0 0 0 4px rgba(251, 146, 60, 0.16);
+  }
+}
+
+@keyframes hero-glow-drift-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.36;
+  }
+  33% {
+    transform: translate3d(-28px, 18px, 0) scale(1.12);
+    opacity: 0.5;
+  }
+  66% {
+    transform: translate3d(18px, -14px, 0) scale(0.95);
+    opacity: 0.3;
+  }
+}
+
+@keyframes hero-glow-drift-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.26;
+  }
+  50% {
+    transform: translate3d(26px, 22px, 0) scale(1.15);
+    opacity: 0.42;
+  }
+}
+
+@keyframes hero-float-card {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(1.2deg);
+  }
+}
+
+@keyframes hero-float-card-alt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, 9px, 0) rotate(-1.4deg);
+  }
+}
+
+@keyframes hero-scooter-ride {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  25% {
+    transform: translate3d(4px, -6px, 0) rotate(2deg);
+  }
+  50% {
+    transform: translate3d(0, -11px, 0) rotate(-1deg);
+  }
+  75% {
+    transform: translate3d(-4px, -5px, 0) rotate(1.8deg);
+  }
+}
+
+@keyframes hero-ring-expand {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes hero-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hero-orbit-counter {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes hero-sparkle {
+  0%, 100% {
+    transform: scale(0.5) rotate(0deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.2) rotate(45deg);
+    opacity: 0.95;
+  }
+}
+
+@keyframes hero-route-dash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+@keyframes hero-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-badge-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.animate-hero-fade-up {
+  animation: hero-fade-up 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-hero-chip-pop {
+  animation: hero-chip-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-hero-shimmer-text {
+  background: linear-gradient(
+    90deg,
+    #fb923c 0%,
+    #fde047 28%,
+    #f97316 52%,
+    #ffedd5 74%,
+    #fb923c 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hero-text-shimmer 4.2s linear infinite;
+}
+
+.animate-hero-underline {
+  transform-origin: right center;
+  animation: hero-underline-draw 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both;
+}
+
+.hero-sheen-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-sheen-btn::after {
+  content: "";
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  animation: hero-sheen 4.4s ease-in-out infinite;
+}
+
+.animate-hero-search-glow {
+  animation: hero-search-glow 3.6s ease-in-out infinite;
+}
+
+.animate-hero-glow-a {
+  animation: hero-glow-drift-a 9.5s ease-in-out infinite;
+}
+
+.animate-hero-glow-b {
+  animation: hero-glow-drift-b 11s ease-in-out infinite;
+}
+
+.animate-hero-float {
+  animation: hero-float-card 4.6s ease-in-out infinite;
+}
+
+.animate-hero-float-alt {
+  animation: hero-float-card-alt 5.4s ease-in-out infinite;
+}
+
+.animate-hero-float-slow {
+  animation: hero-float-card 6.2s ease-in-out 0.6s infinite;
+}
+
+.animate-hero-scooter {
+  animation: hero-scooter-ride 3.8s ease-in-out infinite;
+}
+
+.animate-hero-ring {
+  animation: hero-ring-expand 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-hero-orbit {
+  animation: hero-orbit-spin 18s linear infinite;
+}
+
+.animate-hero-orbit-counter {
+  animation: hero-orbit-counter 18s linear infinite;
+}
+
+.animate-hero-sparkle {
+  animation: hero-sparkle 2.8s ease-in-out infinite;
+}
+
+.animate-hero-route-dash {
+  animation: hero-route-dash 1.8s linear infinite;
+}
+
+.animate-hero-card-in {
+  animation: hero-card-in 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-hero-badge-bob {
+  animation: hero-badge-bob 3s ease-in-out infinite;
+}
+
+/* Balanced App-Wide Transitions (Cards, Views, Modals, Favorites) */
+@keyframes view-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes heart-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  50% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-view-enter {
+  animation: view-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-modal-pop {
+  animation: modal-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-heart-pop {
+  animation: heart-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-lift {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.card-lift:hover {
+  transform: translate3d(0, -3px, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {

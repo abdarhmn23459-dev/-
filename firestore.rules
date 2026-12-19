@@ -224,6 +224,29 @@ service cloud.firestore {
         && (!('arrivedAtDoorAt' in data) || data.arrivedAtDoorAt is timestamp);
     }
 
+    function isValidOrderMessage(data, orderId) {
+      return data.keys().hasAll(['orderId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && isValidId(orderId)
+        && data.orderId is string && data.orderId == orderId
+        && data.senderUid is string && data.senderUid == request.auth.uid && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderRole in ['customer', 'courier', 'admin']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isOrderParticipant(orderId) {
+      return isAdmin() || (
+        isSignedIn()
+        && exists(/databases/$(database)/documents/orders/$(orderId))
+        && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == request.auth.uid
+          || get(/databases/$(database)/documents/orders/$(orderId)).data.courierUid == request.auth.uid
+        )
+      );
+    }
+
     function isValidReview(data, reviewId) {
       return data.keys().hasAll([
           'orderId', 'orderNo', 'customerId', 'customerName', 'shopIds',
@@ -592,6 +615,27 @@ service cloud.firestore {
         );
 
       allow delete: if isOwnerAdmin() && isValidId(orderId);
+
+      // Quick Chat Messages between customer, assigned courier, and admin (Master Gate)
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && isOrderParticipant(orderId);
+        allow list: if isValidId(orderId) && isOrderParticipant(orderId) && request.query.limit <= 60;
+        allow create: if isValidId(orderId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isValidOrderMessage(incoming(), orderId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.status >= 0
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.status < 3
+          && (
+            (isAdmin() && incoming().senderRole == 'admin')
+            || (get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == request.auth.uid && incoming().senderRole == 'customer')
+            || (get(/databases/$(database)/documents/orders/$(orderId)).data.courierUid == request.auth.uid && incoming().senderRole == 'courier')
+          );
+        allow update: if false;
+        allow delete: if isOwnerAdmin() && isValidId(orderId) && isValidId(messageId);
+      }
     }
 
     // Reviews (1-to-1 with delivered orders)
