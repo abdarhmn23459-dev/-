@@ -28,7 +28,6 @@ import { createSeedDatabase } from '../data/seed';
 import {
   auth,
   db as firestoreDb,
-  facebookProvider,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -121,7 +120,7 @@ function resolveLoginEmail(rawIdentifier: string): { email: string; phone: strin
   return { email: '', phone: '', isPhone: false };
 }
 
-function mapAuthErrorMessage(err: unknown, flow: 'login' | 'signup' | 'google' | 'facebook'): string {
+function mapAuthErrorMessage(err: unknown, flow: 'login' | 'signup' | 'google'): string {
   const code = (err as { code?: string })?.code || '';
   const msg = (err as { message?: string })?.message || '';
   if (
@@ -130,9 +129,6 @@ function mapAuthErrorMessage(err: unknown, flow: 'login' | 'signup' | 'google' |
     code === 'auth/configuration-not-found' ||
     msg.includes('operation-not-allowed')
   ) {
-    if (flow === 'facebook') {
-      return 'تسجيل الدخول عبر Facebook يتطلب تفعيل موفر Facebook وربط App ID في Firebase Console (Authentication → Sign-in method). يمكنك الدخول عبر Google أو البريد حالياً.';
-    }
     return 'تسجيل الدخول بالبريد وكلمة المرور غير مفعل بعد في Firebase Console (Authentication → Sign-in method → Email/Password). يرجى تفعيله أو المتابعة عبر Google.';
   }
   if (code === 'auth/email-already-in-use') {
@@ -166,9 +162,6 @@ function mapAuthErrorMessage(err: unknown, flow: 'login' | 'signup' | 'google' |
   }
   if (code === 'auth/unauthorized-domain') {
     return 'هذا النطاق غير مصرح به في إعدادات Firebase Authentication.';
-  }
-  if (flow === 'facebook') {
-    return 'تعذر إتمام الدخول عبر Facebook حالياً. تحقق من إعدادات الموفر أو استخدم Google / البريد.';
   }
   if (flow === 'google') {
     return 'تعذر إتمام تسجيل الدخول عبر Google. حاول مرة أخرى.';
@@ -293,7 +286,7 @@ interface MarketContextValue {
   removeCartLine: (lineKey: string) => void;
   clearCart: () => void;
 
-  // Auth (Email/Phone + Password, Google, Facebook hook)
+  // Auth (Email/Phone + Password, Google)
   signInWithCredentials: (
     identifier: string,
     password: string
@@ -326,7 +319,6 @@ interface MarketContextValue {
     email?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   signInWithGoogle: () => Promise<{ ok: boolean; error?: string; code?: string }>;
-  signInWithFacebook: () => Promise<{ ok: boolean; error?: string; code?: string }>;
   signOutUser: () => Promise<void>;
 
   // Admin Agent Applications review
@@ -354,6 +346,7 @@ interface MarketContextValue {
     address: string;
     customerLocation?: GeoPoint | null;
     saveAddressLabel?: string;
+    updateProfilePhone?: boolean;
     orderNote?: string;
     paymentMethod?: PaymentMethod;
     couponCode?: string;
@@ -2299,18 +2292,6 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify]);
 
-  const signInWithFacebook = useCallback(async () => {
-    try {
-      await signInWithPopup(auth, facebookProvider);
-      notify('تم تسجيل الدخول عبر Facebook بنجاح', 'ok');
-      return { ok: true };
-    } catch (err) {
-      const msg = mapAuthErrorMessage(err, 'facebook');
-      notify(msg, 'err');
-      return { ok: false, error: msg, code: (err as { code?: string })?.code };
-    }
-  }, [notify]);
-
   const signOutUser = useCallback(async () => {
     await signOut(auth);
     notify('تم تسجيل الخروج بنجاح');
@@ -2435,6 +2416,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
       address: string;
       customerLocation?: GeoPoint | null;
       saveAddressLabel?: string;
+      updateProfilePhone?: boolean;
       orderNote?: string;
       paymentMethod?: PaymentMethod;
       couponCode?: string;
@@ -2572,9 +2554,13 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
       }
 
+      const profilePhoneToSave =
+        payload.updateProfilePhone === false && customer.phone
+          ? customer.phone
+          : phone;
       await saveCustomerProfile(
         name,
-        phone,
+        profilePhoneToSave,
         payload.saveAddressLabel !== undefined
           ? {
               label: payload.saveAddressLabel,
@@ -2630,6 +2616,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
     [
       cartSummary,
       couriers,
+      customer.phone,
       notify,
       preferences.soundEnabled,
       preferences.soundVolume,
@@ -4230,7 +4217,6 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         registerAgentApplication,
         resubmitAgentApplication,
         signInWithGoogle,
-        signInWithFacebook,
         signOutUser,
         approveAgentApplication,
         rejectAgentApplication,

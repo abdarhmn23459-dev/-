@@ -3,6 +3,7 @@ import { Crosshair, LogIn, MapPin, MessageCircle, Star, Tag, Trash2 } from 'luci
 import { useMarket } from '../context/MarketContext';
 import type { Coupon, GeoPoint, Order, PaymentMethod } from '../types/market';
 import { fmtCurrency, VEHICLES } from '../utils/format';
+import { requestCurrentLocation } from '../utils/geolocation';
 import { reverseGeocodeArabic } from '../utils/routing';
 import { DeliveryLocationPicker } from './LocationMap';
 import {
@@ -39,7 +40,11 @@ export function CheckoutModal({
   );
 
   const [name, setName] = useState(customer.name || session.displayName || '');
-  const [phone, setPhone] = useState(customer.phone || '');
+  const [phoneMode, setPhoneMode] = useState<'account' | 'other'>(
+    customer.phone ? 'account' : 'other'
+  );
+  const [altPhone, setAltPhone] = useState('');
+  const [saveAltPhoneToProfile, setSaveAltPhoneToProfile] = useState(false);
   const [phoneHasWhatsApp, setPhoneHasWhatsApp] = useState(true);
   const [whatsappPhone, setWhatsappPhone] = useState('');
   const [address, setAddress] = useState(customer.addresses[0]?.address || '');
@@ -62,13 +67,19 @@ export function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
 
+  // Track whether the user explicitly chose a phone mode after profile loads
+  const phoneModeInitRef = React.useRef(Boolean(customer.phone));
+  useEffect(() => {
+    if (!phoneModeInitRef.current && customer.phone) {
+      phoneModeInitRef.current = true;
+      setPhoneMode('account');
+    }
+  }, [customer.phone]);
+
   // Sync loaded profile fields once after sign-in if inputs are still empty
   useEffect(() => {
     if (!name && (customer.name || session.displayName)) {
       setName(customer.name || session.displayName || '');
-    }
-    if (!phone && customer.phone) {
-      setPhone(customer.phone);
     }
     if (!address && customer.addresses[0]?.address) {
       setAddress(customer.addresses[0].address);
@@ -79,42 +90,37 @@ export function CheckoutModal({
         setCustomerLocation({ lat: customer.addresses[0].lat, lng: customer.addresses[0].lng });
       }
     }
-  }, [address, customer.addresses, customer.name, customer.phone, name, phone, session.displayName]);
+  }, [address, customer.addresses, customer.name, name, session.displayName]);
 
-  const handleOneTapGps = () => {
-    if (!navigator.geolocation) {
-      setShowMapPicker(true);
-      notify('المتصفح لا يدعم التحديد التلقائي — اضغط على الخريطة لتحديد مكانك.', 'err');
-      return;
-    }
+  const effectivePhone =
+    phoneMode === 'account' && customer.phone ? customer.phone : altPhone;
+
+  const handleOneTapGps = async () => {
     setQuickLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const next: GeoPoint = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        setCustomerLocation(next);
+    try {
+      const res = await requestCurrentLocation();
+      if (!res.ok) {
         setShowMapPicker(true);
-        try {
-          const resolvedAddr = await reverseGeocodeArabic(next);
-          if (resolvedAddr) {
-            setAddress((prev) => (prev.trim().length < 8 ? resolvedAddr : prev));
-            notify('تم تحديد موقعك وعنوانك تلقائياً ✓', 'ok');
-          } else {
-            notify('تم تحديد موقعك على الخريطة بنجاح ✓', 'ok');
-          }
-        } finally {
-          setQuickLocating(false);
-        }
-      },
-      () => {
-        setQuickLocating(false);
-        setShowMapPicker(true);
-        notify('تعذر تحديد موقعك تلقائياً — يمكنك الضغط مباشرة على الخريطة.', 'err');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
-    );
+        notify(res.message, 'err');
+        return;
+      }
+      setCustomerLocation(res.coords);
+      setShowMapPicker(true);
+      const resolvedAddr = await reverseGeocodeArabic(res.coords);
+      if (resolvedAddr) {
+        setAddress((prev) => (prev.trim().length < 8 ? resolvedAddr : prev));
+        notify('تم تحديد موقعك وعنوانك تلقائياً ✓', 'ok');
+      } else {
+        notify(
+          res.usedFallback
+            ? 'تم تحديد موقعك عبر الشبكة — يمكنك تحريك الدبوس لدقة أعلى'
+            : 'تم تحديد موقعك على الخريطة بنجاح ✓',
+          'ok'
+        );
+      }
+    } finally {
+      setQuickLocating(false);
+    }
   };
 
   useEffect(() => {
@@ -162,12 +168,14 @@ export function CheckoutModal({
     try {
       const res = await placeOrder({
         name,
-        phone,
+        phone: effectivePhone,
         phoneHasWhatsApp,
         whatsappPhone: phoneHasWhatsApp ? '' : whatsappPhone,
         address,
         customerLocation,
         saveAddressLabel: saveAddress ? addressLabel : undefined,
+        updateProfilePhone:
+          phoneMode === 'account' || !customer.phone ? true : saveAltPhoneToProfile,
         orderNote,
         paymentMethod,
         couponCode: appliedCoupon?.code,
@@ -257,7 +265,7 @@ export function CheckoutModal({
           </div>
 
           {/* Customer Info */}
-          <div className="grid sm:grid-cols-2 gap-3.5">
+          <div className="space-y-3.5">
             <div>
               <label htmlFor="chkName" className="block text-sm font-bold text-slate-900 dark:text-slate-100 mb-1">
                 الاسم الكامل <span className="text-red-600 dark:text-red-400">*</span>
@@ -271,19 +279,90 @@ export function CheckoutModal({
               />
               {errors.name && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.name}</p>}
             </div>
-            <div>
-              <label htmlFor="chkPhone" className="block text-sm font-bold text-slate-900 dark:text-slate-100 mb-1">
-                رقم الهاتف <span className="text-red-600 dark:text-red-400">*</span>
-              </label>
-              <input
-                id="chkPhone"
-                type="tel"
-                inputMode="tel"
-                placeholder="01XXXXXXXXX"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:border-orange-600 focus:outline-none tabular-nums"
-              />
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="chkPhone"
+                  className="block text-sm font-bold text-slate-900 dark:text-slate-100"
+                >
+                  رقم الموبايل لهذا الطلب <span className="text-red-600 dark:text-red-400">*</span>
+                </label>
+                {customer.phone && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    يمكنك اختيار رقم مختلف عن رقم حسابك
+                  </span>
+                )}
+              </div>
+
+              {customer.phone && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhoneMode('account');
+                      setErrors((prev) => ({ ...prev, phone: '' }));
+                    }}
+                    aria-pressed={phoneMode === 'account'}
+                    className={`rounded-xl border px-3.5 py-2.5 text-right transition-colors ${
+                      phoneMode === 'account'
+                        ? 'border-orange-600 bg-orange-50 dark:bg-orange-500/15 text-orange-950 dark:text-orange-200'
+                        : 'border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1F2D4A]'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">رقمي المسجل في الحساب</div>
+                    <div className="text-xs tabular-nums opacity-85 mt-0.5">{customer.phone}</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhoneMode('other');
+                      setErrors((prev) => ({ ...prev, phone: '' }));
+                    }}
+                    aria-pressed={phoneMode === 'other'}
+                    className={`rounded-xl border px-3.5 py-2.5 text-right transition-colors ${
+                      phoneMode === 'other'
+                        ? 'border-orange-600 bg-orange-50 dark:bg-orange-500/15 text-orange-950 dark:text-orange-200'
+                        : 'border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1F2D4A]'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">رقم آخر لهذا الطلب</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      مثال: رقم شخص آخر أو خط ثانٍ
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              {(phoneMode === 'other' || !customer.phone) && (
+                <div className="space-y-2">
+                  <input
+                    id="chkPhone"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="01XXXXXXXXX"
+                    value={altPhone}
+                    onChange={(e) => setAltPhone(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:border-orange-600 focus:outline-none tabular-nums"
+                  />
+                  {customer.phone && (
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveAltPhoneToProfile}
+                        onChange={(e) => setSaveAltPhoneToProfile(e.target.checked)}
+                        className="w-4 h-4 accent-orange-600"
+                      />
+                      <span>تحديث رقم حسابي الأساسي بهذا الرقم أيضاً</span>
+                    </label>
+                  )}
+                  {customer.phone && !saveAltPhoneToProfile && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      سيتواصل المندوب على هذا الرقم في هذا الطلب فقط ولن يتغير رقم حسابك.
+                    </p>
+                  )}
+                </div>
+              )}
               {errors.phone && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.phone}</p>}
             </div>
           </div>
@@ -305,7 +384,7 @@ export function CheckoutModal({
             {!phoneHasWhatsApp && (
               <div className="space-y-2 pt-1 pr-6">
                 <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                  لا مشكلة — سيتواصل معك المندوب بالاتصال الهاتفي العادي على رقمك ({phone || 'المسجل'}).
+                  لا مشكلة — سيتواصل معك المندوب بالاتصال الهاتفي العادي على رقمك ({effectivePhone || 'المحدد'}).
                 </p>
                 <div>
                   <label htmlFor="chkAltWa" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">

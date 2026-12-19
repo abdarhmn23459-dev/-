@@ -9,6 +9,7 @@ import {
   Crosshair,
   ExternalLink,
   LocateFixed,
+  Map as MapIcon,
   MapPin,
   Maximize2,
   MessageCircle,
@@ -16,16 +17,21 @@ import {
   Phone,
   Radio,
   Route,
+  Satellite,
+  Search,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import type { GeoPoint, Order } from '../types/market';
 import { fmtTime, STATUS_LABELS, VEHICLES } from '../utils/format';
+import { requestCurrentLocation } from '../utils/geolocation';
 import {
   fetchOsrmRoutes,
   formatEtaArabic,
   reverseGeocodeArabic,
+  searchPlacesArabic,
+  type PlaceSearchResult,
   type RouteOption,
 } from '../utils/routing';
 import {
@@ -39,6 +45,116 @@ import {
 
 // Default center: Cairo, Egypt
 const DEFAULT_CENTER: [number, number] = [30.0444, 31.2357];
+const KEY_MAP_LAYER = 'sari3_map_layer_v1';
+
+type MapLayerMode = 'street' | 'satellite';
+
+function readInitialMapLayer(): MapLayerMode {
+  try {
+    return window.localStorage.getItem(KEY_MAP_LAYER) === 'satellite' ? 'satellite' : 'street';
+  } catch {
+    return 'street';
+  }
+}
+
+function useMapLayerMode(): [MapLayerMode, (next: MapLayerMode) => void] {
+  const [mode, setMode] = useState<MapLayerMode>(readInitialMapLayer);
+  const update = useCallback((next: MapLayerMode) => {
+    setMode(next);
+    try {
+      window.localStorage.setItem(KEY_MAP_LAYER, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  return [mode, update];
+}
+
+function applyBaseMapLayers(
+  map: L.Map,
+  layersRef: React.MutableRefObject<L.TileLayer[]>,
+  mode: MapLayerMode
+) {
+  for (const layer of layersRef.current) {
+    layer.remove();
+  }
+  layersRef.current = [];
+
+  if (mode === 'satellite') {
+    const imagery = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        attribution: '&copy; Esri World Imagery',
+      }
+    ).addTo(map);
+    const labels = L.tileLayer(
+      'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        opacity: 0.9,
+      }
+    ).addTo(map);
+    layersRef.current = [imagery, labels];
+    imagery.bringToBack();
+  } else {
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(map);
+    layersRef.current = [osm];
+    osm.bringToBack();
+  }
+}
+
+function MapLayerToggle({
+  mode,
+  onChange,
+}: {
+  mode: MapLayerMode;
+  onChange: (next: MapLayerMode) => void;
+}) {
+  return (
+    <div
+      className="absolute top-2.5 right-2.5 z-[400] inline-flex items-center rounded-xl bg-white/95 dark:bg-[#131D31]/95 backdrop-blur-sm border border-slate-200 dark:border-[#2A3A58] shadow-md p-0.5 gap-0.5"
+      role="group"
+      aria-label="نوع عرض الخريطة"
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange('street');
+        }}
+        aria-pressed={mode === 'street'}
+        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+          mode === 'street'
+            ? 'bg-orange-600 text-white shadow-sm'
+            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1F2D4A]'
+        }`}
+      >
+        <MapIcon className="w-3 h-3" />
+        <span>خريطة</span>
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange('satellite');
+        }}
+        aria-pressed={mode === 'satellite'}
+        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+          mode === 'satellite'
+            ? 'bg-emerald-600 text-white shadow-sm'
+            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1F2D4A]'
+        }`}
+      >
+        <Satellite className="w-3 h-3" />
+        <span>قمر صناعي</span>
+      </button>
+    </div>
+  );
+}
 
 function createHomeIcon(): L.DivIcon {
   return L.divIcon({
@@ -128,15 +244,22 @@ export function DeliveryLocationPicker({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const baseLayersRef = useRef<L.TileLayer[]>([]);
   const markerRef = useRef<L.Marker | null>(null);
   const onChangeRef = useRef(onChange);
   const onAddrRef = useRef(onAddressResolved);
   onChangeRef.current = onChange;
   onAddrRef.current = onAddressResolved;
 
+  const [layerMode, setLayerMode] = useMapLayerMode();
   const [locating, setLocating] = useState(false);
   const [resolvingAddr, setResolvingAddr] = useState(false);
   const [geoError, setGeoError] = useState('');
+  const [geoSuccess, setGeoSuccess] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
+  const [searchHint, setSearchHint] = useState('');
 
   const resolveAddr = useCallback(async (loc: GeoPoint) => {
     if (!onAddrRef.current) return;
@@ -165,10 +288,7 @@ export function DeliveryLocationPicker({
       attributionControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
+    applyBaseMapLayers(map, baseLayersRef, layerMode);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       const next = {
@@ -190,9 +310,16 @@ export function DeliveryLocationPicker({
       window.clearTimeout(timer);
       map.remove();
       mapRef.current = null;
+      baseLayersRef.current = [];
       markerRef.current = null;
     };
   }, [resolveAddr]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    applyBaseMapLayers(map, baseLayersRef, layerMode);
+  }, [layerMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -225,36 +352,64 @@ export function DeliveryLocationPicker({
       markerRef.current.setLatLng([value.lat, value.lng]);
     }
 
+    map.invalidateSize();
     map.setView([value.lat, value.lng], Math.max(map.getZoom(), 16), { animate: true });
   }, [resolveAddr, value]);
 
-  const handleUseCurrentGps = () => {
-    if (!navigator.geolocation) {
-      setGeoError('المتصفح لا يدعم تحديد الموقع التلقائي (GPS). اضغط على الخريطة لتحديد مكانك.');
-      return;
-    }
+  const handleUseCurrentGps = async () => {
     setLocating(true);
     setGeoError('');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false);
-        const next = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        onChange(next);
-        void resolveAddr(next);
-      },
-      (err) => {
-        setLocating(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setGeoError('تم رفض صلاحية الموقع. اضغط مباشرة على الخريطة لوضع دبوس مكان التوصيل.');
-        } else {
-          setGeoError('تعذر تحديد موقعك حالياً. يمكنك الضغط يدوياً على الخريطة لتحديد مكانك.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
-    );
+    setGeoSuccess('');
+    setSearchResults([]);
+    setSearchHint('');
+    try {
+      const res = await requestCurrentLocation();
+      if (!res.ok) {
+        setGeoError(res.message);
+        return;
+      }
+      onChange(res.coords);
+      setGeoSuccess(
+        res.usedFallback
+          ? 'تم تحديد موقعك عبر الشبكة — يمكنك تحريك الدبوس لتعديل الدقة'
+          : 'تم تحديد موقعك الحالي بنجاح ✓'
+      );
+      void resolveAddr(res.coords);
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleSearchPlace = async () => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchHint('اكتب اسم الشارع أو المنطقة أولاً.');
+      setSearchResults([]);
+      return;
+    }
+    setSearching(true);
+    setSearchHint('');
+    setGeoError('');
+    try {
+      const list = await searchPlacesArabic(q);
+      setSearchResults(list);
+      if (list.length === 0) {
+        setSearchHint('لم نعثر على نتائج مطابقة — جرّب اسم منطقة أو مدينة أقرب.');
+      }
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSelectPlace = (place: PlaceSearchResult) => {
+    onChange(place.coords);
+    setSearchResults([]);
+    setSearchHint('');
+    setGeoError('');
+    setGeoSuccess('تم الانتقال إلى المنطقة المحددة ✓');
+    if (onAddrRef.current) {
+      onAddrRef.current(place.label);
+    }
   };
 
   return (
@@ -263,7 +418,7 @@ export function DeliveryLocationPicker({
         <button
           type="button"
           disabled={locating}
-          onClick={handleUseCurrentGps}
+          onClick={() => void handleUseCurrentGps()}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold shadow-sm transition-colors"
         >
           <Crosshair className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
@@ -283,7 +438,10 @@ export function DeliveryLocationPicker({
             </span>
             <button
               type="button"
-              onClick={() => onChange(null)}
+              onClick={() => {
+                onChange(null);
+                setGeoSuccess('');
+              }}
               aria-label="مسح الموقع"
               className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] bg-white dark:bg-[#19253D] text-slate-500 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15"
             >
@@ -293,14 +451,64 @@ export function DeliveryLocationPicker({
         )}
       </div>
 
+      {/* Quick area/street search so users never have to pan the whole map */}
+      <div className="relative">
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSearchPlace();
+              }
+            }}
+            placeholder="ابحث بالمنطقة أو الشارع (مثال: مدينة نصر، فيصل...)"
+            className="flex-1 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2 text-xs focus:border-orange-600 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={searching}
+            onClick={() => void handleSearchPlace()}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-slate-50 dark:bg-[#131D31] hover:bg-slate-100 dark:hover:bg-[#1F2D4A] text-slate-700 dark:text-slate-200 text-xs font-bold shrink-0 disabled:opacity-60"
+          >
+            <Search className={`w-3.5 h-3.5 ${searching ? 'animate-pulse' : ''}`} />
+            <span>{searching ? 'جاري البحث...' : 'بحث'}</span>
+          </button>
+        </div>
+
+        {searchResults.length > 0 && (
+          <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#131D31] shadow-lg divide-y divide-slate-100 dark:divide-[#24324D] overflow-hidden max-h-44 overflow-y-auto">
+            {searchResults.map((place) => (
+              <button
+                key={place.id}
+                type="button"
+                onClick={() => handleSelectPlace(place)}
+                className="w-full text-right px-3 py-2 text-xs text-slate-800 dark:text-slate-100 hover:bg-orange-50 dark:hover:bg-orange-500/15 flex items-center gap-2 transition-colors"
+              >
+                <MapPin className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                <span className="truncate">{place.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {searchHint && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{searchHint}</p>
+        )}
+      </div>
+
       <div
         className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-slate-200 dark:border-[#24324D] bg-slate-100 dark:bg-[#0B1220] z-0`}
       >
         <div ref={containerRef} className="w-full h-full" />
 
+        <MapLayerToggle mode={layerMode} onChange={setLayerMode} />
+
         <button
           type="button"
-          onClick={handleUseCurrentGps}
+          onClick={() => void handleUseCurrentGps()}
           aria-label="إعادة التمركز على موقعي الحالي"
           title="تحديد موقعي"
           className="absolute left-2.5 bottom-9 z-[400] w-9 h-9 rounded-xl bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] shadow-md flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-[#19253D]"
@@ -313,6 +521,9 @@ export function DeliveryLocationPicker({
         </div>
       </div>
 
+      {geoSuccess && !geoError && (
+        <p className="text-xs text-emerald-700 dark:text-emerald-400 font-bold">{geoSuccess}</p>
+      )}
       {geoError && <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">{geoError}</p>}
     </div>
   );
@@ -341,11 +552,13 @@ export function LiveOrderMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const baseLayersRef = useRef<L.TileLayer[]>([]);
   const homeMarkerRef = useRef<L.Marker | null>(null);
   const courierMarkerRef = useRef<L.Marker | null>(null);
   const routeLayersRef = useRef<L.Polyline[]>([]);
   const fittedOnceRef = useRef(false);
 
+  const [layerMode, setLayerMode] = useMapLayerMode();
   const customerLoc = order.customerLocation;
   const courierLoc = order.courierLocation;
   const vehicle = VEHICLES[order.courierVehicle] || VEHICLES.moto;
@@ -403,10 +616,7 @@ export function LiveOrderMap({
       attributionControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
+    applyBaseMapLayers(map, baseLayersRef, layerMode);
 
     mapRef.current = map;
     fittedOnceRef.current = false;
@@ -419,12 +629,19 @@ export function LiveOrderMap({
       window.clearTimeout(timer);
       map.remove();
       mapRef.current = null;
+      baseLayersRef.current = [];
       homeMarkerRef.current = null;
       courierMarkerRef.current = null;
       routeLayersRef.current = [];
       fittedOnceRef.current = false;
     };
   }, [hasAnyPin]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    applyBaseMapLayers(map, baseLayersRef, layerMode);
+  }, [layerMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -625,8 +842,10 @@ export function LiveOrderMap({
       >
         <div ref={containerRef} className="w-full h-full" />
 
+        <MapLayerToggle mode={layerMode} onChange={setLayerMode} />
+
         {loadingRoutes && (
-          <div className="pointer-events-none absolute top-2.5 right-2.5 z-[400] bg-white/95 dark:bg-[#131D31]/95 backdrop-blur-sm border border-slate-200 dark:border-[#24324D] rounded-lg px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:text-slate-200 shadow-sm">
+          <div className="pointer-events-none absolute top-12 right-2.5 z-[400] bg-white/95 dark:bg-[#131D31]/95 backdrop-blur-sm border border-slate-200 dark:border-[#24324D] rounded-lg px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:text-slate-200 shadow-sm">
             جاري حساب أسرع طريق...
           </div>
         )}

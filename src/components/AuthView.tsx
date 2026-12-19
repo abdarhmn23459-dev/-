@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bike, Car, Eye, EyeOff, Lock, Mail, MapPin, Moon, Phone, Settings, ShoppingBag, Sun, Truck, User } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import type { VehicleType } from '../types/market';
+import { BrandLogoFlash, SplashScreen } from './SplashScreen';
 
 type AuthMode = 'login' | 'signup';
 type SignupAccountType = 'customer' | 'agent';
@@ -15,7 +16,6 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
     registerCustomer,
     registerAgentApplication,
     signInWithGoogle,
-    signInWithFacebook,
   } = useMarket();
 
   const [mode, setMode] = useState<AuthMode>('login');
@@ -45,6 +45,7 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [errorCode, setErrorCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('جاري تسجيل الدخول...');
 
   const clearError = () => {
     if (errorMsg) setErrorMsg('');
@@ -55,6 +56,7 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
     e.preventDefault();
     if (busy) return;
     clearError();
+    setBusyLabel('جاري تسجيل الدخول...');
     setBusy(true);
     try {
       const res = await signInWithCredentials(loginIdentifier, loginPassword);
@@ -71,6 +73,7 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
     e.preventDefault();
     if (busy) return;
     clearError();
+    setBusyLabel('جاري إنشاء الحساب...');
     setBusy(true);
     try {
       const res = await registerCustomer({
@@ -92,6 +95,7 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
     e.preventDefault();
     if (busy) return;
     clearError();
+    setBusyLabel('جاري إرسال طلب الانضمام...');
     setBusy(true);
     try {
       const res = await registerAgentApplication({
@@ -114,24 +118,10 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
   const handleGoogleLogin = async () => {
     if (busy) return;
     clearError();
+    setBusyLabel('جاري تسجيل الدخول عبر Google...');
     setBusy(true);
     try {
       const res = await signInWithGoogle();
-      if (!res.ok && res.error) {
-        setErrorMsg(res.error);
-        setErrorCode(res.code || '');
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleFacebookLogin = async () => {
-    if (busy) return;
-    clearError();
-    setBusy(true);
-    try {
-      const res = await signInWithFacebook();
       if (!res.ok && res.error) {
         setErrorMsg(res.error);
         setErrorCode(res.code || '');
@@ -145,8 +135,13 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
     <div className="min-h-screen bg-[#f0f2f5] dark:bg-[#0B1220] flex flex-col justify-between transition-colors duration-150">
       {/* Minimal clean top bar */}
       <div className="max-w-5xl w-full mx-auto px-3 sm:px-6 pt-2 sm:pt-4 flex items-center justify-between gap-2">
-        <div className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 font-display">
-          {storeSettings.storeName}
+        <div className="inline-flex items-center gap-2 text-sm sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 font-display">
+          <img
+            src="/favicon.ico"
+            alt={storeSettings.storeName}
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0 shadow-sm"
+          />
+          <span>{storeSettings.storeName}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -178,10 +173,17 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
       <main className="max-w-5xl w-full mx-auto px-3 sm:px-6 py-2 sm:py-10 flex-1 flex items-center">
         <div className="w-full grid lg:grid-cols-12 gap-2.5 sm:gap-8 lg:gap-12 items-center">
           {/* Brand introduction column */}
-          <div className="lg:col-span-6 space-y-0.5 sm:space-y-4 text-center lg:text-right">
-            <h1 className="text-xl sm:text-4xl lg:text-5xl font-extrabold text-orange-600 dark:text-orange-500 tracking-tight font-display">
-              {storeSettings.storeName}
-            </h1>
+          <div className="lg:col-span-6 space-y-2 sm:space-y-4 text-center lg:text-right">
+            <div className="flex flex-col items-center lg:items-start gap-2.5 sm:gap-3.5">
+              <BrandLogoFlash
+                size="md"
+                animated={busy ? 'flash' : 'subtle'}
+                alt={storeSettings.storeName}
+              />
+              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-orange-600 dark:text-orange-500 tracking-tight font-display">
+                {storeSettings.storeName}
+              </h1>
+            </div>
             <p className="text-[11px] sm:text-lg lg:text-xl text-slate-700 dark:text-slate-300 font-medium leading-snug sm:leading-relaxed max-w-lg mx-auto lg:mx-0">
               {(storeSettings.tagline || '')
                 .replace(/\s*·?\s*الدفع عند الاستلام/g, '')
@@ -605,14 +607,14 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
                     <div className="flex-1 border-t border-slate-200 dark:border-[#24324D]" />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+                  <div>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleGoogleLogin()}
-                      className="w-full py-1.5 sm:py-2 px-2 sm:px-2.5 rounded-xl border border-slate-300 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] hover:bg-slate-50 dark:hover:bg-[#223252] disabled:opacity-60 text-slate-800 dark:text-slate-100 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full py-2 sm:py-2.5 px-3 rounded-xl border border-slate-300 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] hover:bg-slate-50 dark:hover:bg-[#223252] disabled:opacity-60 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                     >
-                      <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                         <path
                           fill="#4285F4"
                           d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -630,19 +632,7 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
                           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                         />
                       </svg>
-                      <span>Google</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleFacebookLogin()}
-                      className="w-full py-1.5 sm:py-2 px-2 sm:px-2.5 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] disabled:opacity-60 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                      </svg>
-                      <span>Facebook</span>
+                      <span>المتابعة عبر Google</span>
                     </button>
                   </div>
                 </>
@@ -655,6 +645,14 @@ export function AuthView({ onOpenSettings }: { onOpenSettings: () => void }) {
       <footer className="py-2 sm:py-4 text-center text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
         {storeSettings.storeName} · جميع الحقوق محفوظة
       </footer>
+
+      {busy && (
+        <SplashScreen
+          overlay
+          storeName={storeSettings.storeName}
+          subtitle={busyLabel}
+        />
+      )}
     </div>
   );
 }

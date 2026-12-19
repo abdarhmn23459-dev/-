@@ -190,3 +190,63 @@ export async function reverseGeocodeArabic(loc: GeoPoint): Promise<string> {
     window.clearTimeout(timeout);
   }
 }
+
+export interface PlaceSearchResult {
+  id: string;
+  label: string;
+  coords: GeoPoint;
+}
+
+/**
+ * Searches Arabic streets, neighborhoods, and cities in Egypt via OpenStreetMap Nominatim
+ * so users can jump straight to their location without panning the whole map.
+ */
+export async function searchPlacesArabic(rawQuery: string): Promise<PlaceSearchResult[]> {
+  const q = rawQuery.trim();
+  if (q.length < 2) return [];
+
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 7000);
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/search?format=jsonv2` +
+      `&accept-language=ar&countrycodes=eg&limit=5&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return [];
+    const items = (await res.json()) as Array<{
+      place_id?: number;
+      display_name?: string;
+      lat?: string;
+      lon?: string;
+    }>;
+    if (!Array.isArray(items)) return [];
+
+    return items
+      .map((item, idx) => {
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        const label = (item.display_name || '')
+          .split(',')
+          .slice(0, 4)
+          .join('، ')
+          .trim()
+          .slice(0, 140);
+        if (!label) return null;
+        return {
+          id: String(item.place_id ?? idx),
+          label,
+          coords: {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+          },
+        };
+      })
+      .filter((x): x is PlaceSearchResult => Boolean(x));
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+

@@ -18,6 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import {
+  buildCatalogFoodReply,
+  buildEscalationFallbackText,
+  buildSmallTalkReply,
+  buildSuggestionReply,
+  type BotCatalogReply,
+} from '../data/foodSynonyms';
 import { findBestHelpArticle } from '../data/helpKnowledgeBase';
 import type { Order } from '../types/market';
 import { fmtCurrency, fmtTime, normDigits, STATUS_LABELS, VEHICLES } from '../utils/format';
@@ -45,6 +52,8 @@ interface BotMessage {
   text: string;
   escalate?: boolean;
   orderId?: string;
+  catalogItems?: BotCatalogReply['items'];
+  quickLinks?: BotCatalogReply['links'];
 }
 
 interface SupportBotWidgetProps {
@@ -52,12 +61,11 @@ interface SupportBotWidgetProps {
 }
 
 const QUICK_TOPICS = [
+  'إيه الحلو عندكم؟',
+  'طلبي وصل فين؟',
   'إزاي أعمل طلب؟',
-  'إزاي أتابع طلبي؟',
-  'الطلب اتأخر',
   'طرق الدفع',
-  'إزاي أقيّم المحل؟',
-  'أقدم شكوى إزاي؟',
+  'تحديد موقعي والخريطة',
 ];
 
 function readStoredState(): StoredState | null {
@@ -270,13 +278,7 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
   const [lookupName, setLookupName] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupError, setLookupError] = useState('');
-  const [messages, setMessages] = useState<BotMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'bot',
-      text: 'أهلاً بيك! أنا مساعد سريع ماركت. تقدر تسحبني في أي مكان أو تخفيني في الجنب، واسألني عن الطلبات أو التوصيل، أو اضغط «استعلام عن طلب» لمعرفة طلبك وصل فين دلوقت برقم الفاتورة.',
-    },
-  ]);
+  const [messages, setMessages] = useState<BotMessage[]>([]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef<Pos>({ x: 16, y: 16 });
@@ -614,9 +616,7 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
         {
           id: `b_nord_${Date.now()}`,
           sender: 'bot',
-          text: storeSettings.supportPhone
-            ? `عذراً، لم أجد طلباً مطابقاً لرقم الفاتورة (${normalizedQueryNo}) والبيانات المدخلة في حسابك. تأكد من كتابة رقم الفاتورة بشكل صحيح (مثال: SM-123456) أو الاسم ورقم التليفون، ولو استمرت المشكلة تواصل مع الدعم الفني: ${storeSettings.supportPhone}`
-            : `عذراً، لم أجد طلباً مطابقاً لرقم الفاتورة (${normalizedQueryNo}) والبيانات المدخلة في حسابك. تأكد من رقم الفاتورة والاسم ورقم التليفون، أو افتح تذكرة دعم فني.`,
+          text: buildEscalationFallbackText(storeSettings.supportPhone, 'no_order'),
           escalate: true,
         },
       ]);
@@ -628,23 +628,57 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
     const clean = rawText.trim();
     if (!clean) return;
 
+    const uidSuffix = () => `${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const userMsg: BotMessage = {
+      id: `u_${uidSuffix()}`,
+      sender: 'user',
+      text: clean,
+    };
+
     const invoiceMatch = normDigits(clean).toUpperCase().match(/\bSM-?\d{3,}\b/);
-    const wantsOrderLookup =
+    const explicitInvoiceLookup =
       Boolean(invoiceMatch) ||
-      /(طلبي|الطلب)\s*(فين|وصل|راح)|وصل\s*فين|استعلام\s*(عن)?\s*(ال)?طلب|استعلم\s*عن\s*(ال)?طلب|رقم\s*الفاتور|فين\s*الاوردر|فين\s*الأوردر|تتبع\s*(ال)?طلب|حالة\s*(ال)?طلب/i.test(
+      /(استعلام|استعلم|استفسار\s*عن\s*طلب|رقم\s*الفاتور|رقم\s*الطلب)/i.test(clean);
+    const wantsOrderStatus =
+      explicitInvoiceLookup ||
+      /(طلبي|الطلب|اوردري|الأوردري?|الاوردير)\s*(فين|وصل|راح|ات[أا]خر|قرب|لسه|بتاعي)|وصل\s*فين|فين\s*(الاوردر|الأوردر|الطلب|اوردري|طلبي|الاكل|الأكل)|تتبع\s*(ال)?(طلب|اوردر|أوردر)|حالة\s*(ال)?(طلب|اوردر|أوردر)|قرب\s*ولا\s*لسه|هيجي\s*امتي|هيجي\s*إمتى|المندوب\s*(فين|جه|وصل)/i.test(
         clean
       );
 
-    if (wantsOrderLookup) {
-      const userMsg: BotMessage = {
-        id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        sender: 'user',
-        text: clean,
-      };
+    // 1. Order Status / Invoice Lookup (instant live card for logged-in customer when general!)
+    if (wantsOrderStatus) {
+      if (!explicitInvoiceLookup && session.uid) {
+        const userOrders = db.orders
+          .filter((o) => !o.customerId || o.customerId === session.uid)
+          .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+        const activeOrder = userOrders.find((o) => o.status >= 0 && o.status < 3) || userOrders[0];
+
+        if (activeOrder) {
+          const isArrived = Boolean(
+            activeOrder.arrivedAtDoorAt && activeOrder.status >= 0 && activeOrder.status < 3
+          );
+          const statusText = STATUS_LABELS[activeOrder.status] ?? 'قيد المتابعة';
+          setMessages((prev) => [
+            ...prev,
+            userMsg,
+            {
+              id: `b_${uidSuffix()}`,
+              sender: 'bot',
+              text: isArrived
+                ? `المندوب وصل عند الباب بطلبك رقم ${activeOrder.no}.`
+                : `آخر طلب عندك رقم ${activeOrder.no} — حالته دلوقتي: «${statusText}». ولو بتسأل عن فاتورة تانية اضغط «استعلام عن طلب».`,
+              orderId: activeOrder.id,
+            },
+          ]);
+          setInput('');
+          return;
+        }
+      }
+
       const botMsg: BotMessage = {
-        id: `b_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        id: `b_${uidSuffix()}`,
         sender: 'bot',
-        text: 'تمام! اكتب رقم الفاتورة (أهم خانة) مع الاسم ورقم التليفون في الخانات اللي ظهرتلك بالأسفل، وهعرفك طلبك وصل فين حالاً.',
+        text: 'من عينيا! اكتب رقم الفاتورة (أهم خانة) مع الاسم ورقم التليفون في الخانات اللي ظهرتلك تحت، وهقولك طلبك وصل فين حالاً.',
       };
       setMessages((prev) => [...prev, userMsg, botMsg]);
       setInput('');
@@ -652,31 +686,147 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
       return;
     }
 
-    const userMsg: BotMessage = {
-      id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      sender: 'user',
-      text: clean,
-    };
+    // 2. Polite Egyptian Small Talk, Greetings, Identity, Gratitude, and Frustration Empathy
+    const smallTalk = buildSmallTalkReply(clean, storeSettings.storeName, storeSettings.supportPhone);
+    if (smallTalk) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
+          sender: 'bot',
+          text: smallTalk.text,
+          escalate: smallTalk.escalate,
+        },
+      ]);
+      setInput('');
+      return;
+    }
 
-    const wantsHuman = /(دعم|خدمه عملا|رقم|اتصل|مكالمه|مشكله كبيره|مساعده بشريه)/i.test(clean);
-    const matched = wantsHuman ? null : findBestHelpArticle(clean, db.helpArticles);
+    // 3. Explicit Human Support / Call Request
+    const wantsHuman =
+      /(دعم فني|خدمه عملا|خدمة عملاء|رقم الدعم|اتصل بالدعم|مكالمه|مشكله كبيره|مساعده بشريه|اكلم حد|عايز حد يكلمني|عاوز حد يكلمني|اكلم موظف|موظف|الاداره|الإدارة|رقم الشكاوي|رقم الشكاوى|واتساب الدعم|تواصل مع الدعم)/i.test(
+        clean
+      );
+    if (wantsHuman) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
+          sender: 'bot',
+          text: buildEscalationFallbackText(storeSettings.supportPhone, 'human'),
+          escalate: true,
+        },
+      ]);
+      setInput('');
+      return;
+    }
 
-    const botMsg: BotMessage = matched
-      ? {
-          id: `b_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    // 4. Egyptian Cravings, Recommendations, Cheapest, Top-Rated, Menu / Browse
+    const suggestionReply = buildSuggestionReply(clean, db.products, db.shops);
+    if (suggestionReply) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
+          sender: 'bot',
+          text: suggestionReply.text,
+          catalogItems: suggestionReply.items,
+          quickLinks: suggestionReply.links,
+        },
+      ]);
+      setInput('');
+      return;
+    }
+
+    const isHowToOrPolicy =
+      /(ازاي|إزاي|كيف|ليه|طرق|طريقه|طريقة|دفع|كاش|فودافون|انستاباي|فكه|فكة|الغاء|الغي|كنسل|تعديل|تقييم|اقيم|شكوي|شكوى|مشكله|ناقص|غلط|بارد|تاخير|تاخر|متاخر|كوبون|خصم|برومو|رسوم|مجاني|موقع|لوكيشن|خريطه|قمر صناعي|مفضله|اعاده طلب|رقم تاني|تليفون تاني|موبايل تاني|حساب|ليلي|دارك|اعدادات|شغل|وظيفه|باسورد|معلق|بيهنج|استرجاع|هديه|هدية|نضيف|حلال|بتوصلوا|وقت التوصيل|المندوب مش بيرد)/i.test(
+        clean
+      );
+
+    // 5. Live Catalog & World-Food Synonym Search (prioritized unless clearly a how-to/policy question)
+    if (!isHowToOrPolicy) {
+      const catalogReply = buildCatalogFoodReply(clean, db.products, db.shops);
+      if (catalogReply) {
+        setMessages((prev) => [
+          ...prev,
+          userMsg,
+          {
+            id: `b_${uidSuffix()}`,
+            sender: 'bot',
+            text: catalogReply.text,
+            catalogItems: catalogReply.items,
+            quickLinks: catalogReply.links,
+          },
+        ]);
+        setInput('');
+        return;
+      }
+    }
+
+    // 6. FAQ / Help Knowledge Base (Admin DB + 28 Egyptian Articles + Fuzzy Matching)
+    const matched = findBestHelpArticle(clean, db.helpArticles, 2.8);
+    if (matched) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
           sender: 'bot',
           text: `${matched.answer}`,
-        }
-      : {
-          id: `b_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-          sender: 'bot',
-          text: storeSettings.supportPhone
-            ? `عذراً، لم أجد إجابة دقيقة لهذه المشكلة في قاعدة المساعدة، ومن الأفضل أن يتواصل معك فريق الدعم الفني مباشرة لحلها لك بأسرع وقت. رقم الدعم الفني: ${storeSettings.supportPhone}`
-            : 'عذراً، لم أجد إجابة دقيقة لهذه المشكلة في قاعدة المساعدة. يمكنك إرسال تذكرة مباشرة لفريق الدعم الفني والشكاوى وسيتواصلون معك فوراً.',
-          escalate: true,
-        };
+        },
+      ]);
+      setInput('');
+      return;
+    }
 
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    // 7. Secondary relaxed fallback (catalog overlap OR lower-threshold FAQ match)
+    const fallbackCatalog = buildCatalogFoodReply(clean, db.products, db.shops);
+    if (fallbackCatalog) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
+          sender: 'bot',
+          text: fallbackCatalog.text,
+          catalogItems: fallbackCatalog.items,
+          quickLinks: fallbackCatalog.links,
+        },
+      ]);
+      setInput('');
+      return;
+    }
+
+    const relaxedFaq = findBestHelpArticle(clean, db.helpArticles, 2.0);
+    if (relaxedFaq) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `b_${uidSuffix()}`,
+          sender: 'bot',
+          text: `${relaxedFaq.answer}\n\nولو مش ده قصدك بالظبط، اكتبلي تفاصيل أكتر أو تواصل مع الدعم الفني من تحت.`,
+          escalate: true,
+        },
+      ]);
+      setInput('');
+      return;
+    }
+
+    // 8. Final Last Resort: Always politely share the real Support Phone number!
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: `b_${uidSuffix()}`,
+        sender: 'bot',
+        text: buildEscalationFallbackText(storeSettings.supportPhone, 'unmatched'),
+        escalate: true,
+      },
+    ]);
     setInput('');
   };
 
@@ -691,9 +841,7 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
       {
         id: `b_esc_${Date.now()}`,
         sender: 'bot',
-        text: storeSettings.supportPhone
-          ? `ولا يهمك! تواصل مباشرة مع فريق الدعم الفني على الرقم المسجل لدينا: ${storeSettings.supportPhone} أو افتح تذكرة في قسم الشكاوى والدعم الفني.`
-          : 'يمكنك فتح تذكرة مباشرة في قسم الشكاوى والدعم الفني وسيرد عليك الفريق في أسرع وقت.',
+        text: buildEscalationFallbackText(storeSettings.supportPhone, 'human'),
         escalate: true,
       },
     ]);
@@ -907,7 +1055,7 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
                 </div>
                 <div className="text-[11px] text-slate-300 truncate inline-flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-orange-400 shrink-0" />
-                  <span>اسألني أو اخفِني للجنب وقت الطلب</span>
+                  <span>اسأل عن أي حاجة</span>
                 </div>
               </div>
             </div>
@@ -951,6 +1099,19 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
 
           {/* Messages Feed */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-gradient-to-b from-slate-50 to-white dark:from-[#0B1220] dark:to-[#101829]">
+            {messages.length === 0 && !lookupOpen && (
+              <div className="flex flex-col items-center justify-center text-center pt-5 pb-3 px-2 space-y-2">
+                <div className="w-14 h-14 rounded-2xl bg-slate-900/5 dark:bg-[#19253D] border border-slate-200 dark:border-[#24324D] flex items-center justify-center">
+                  <RobotMascot size={42} excited />
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 dark:text-slate-100 font-display">
+                  أقدر أساعدك في إيه؟
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  اكتب سؤالك أو اختار من الأسئلة بالأسفل
+                </div>
+              </div>
+            )}
             {messages.map((m) => (
               <div
                 key={m.id}
@@ -966,6 +1127,48 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
                   }`}
                 >
                   <p className="whitespace-pre-line">{m.text}</p>
+                  {m.catalogItems && m.catalogItems.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 dark:border-[#24324D] space-y-1.5">
+                      {m.catalogItems.map((item) => (
+                        <a
+                          key={item.productId}
+                          href={`#/shop/${item.shopId}`}
+                          onClick={() => setOpen(false)}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-slate-50 dark:bg-[#0F1729] hover:border-orange-400 dark:hover:border-orange-500/50 px-2.5 py-2 transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-base shrink-0">{item.icon}</span>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {item.name}
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {item.shopName}
+                                {!item.shopOpen ? ' · مغلق الآن' : !item.available ? ' · نفذ' : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10.5px] font-extrabold text-orange-700 dark:text-orange-400 shrink-0 tabular-nums">
+                            {item.priceLabel}
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {m.quickLinks && m.quickLinks.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 dark:border-[#24324D] flex flex-wrap gap-1.5">
+                      {m.quickLinks.map((lnk) => (
+                        <a
+                          key={lnk.href + lnk.label}
+                          href={lnk.href}
+                          onClick={() => setOpen(false)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-[10.5px] font-bold text-orange-800 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-500/25 transition-colors"
+                        >
+                          {lnk.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                   {m.orderId && (() => {
                     const found = db.orders.find((o) => o.id === m.orderId);
                     return found ? renderOrderStatusCard(found) : null;
@@ -1132,7 +1335,7 @@ export function SupportBotWidget({ onTrackOrder }: SupportBotWidgetProps) {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اكتب سؤالك أو مشكلتك..."
+              placeholder="اكتب سؤالك..."
               className="flex-1 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-slate-50 dark:bg-[#19253D] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3.5 py-2.5 text-xs focus:bg-white dark:focus:bg-[#0F1729] focus:border-orange-500 focus:outline-none transition-colors"
             />
             <button

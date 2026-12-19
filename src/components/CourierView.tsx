@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { fmtCurrency, fmtDate, STATUS_LABELS, VEHICLES } from '../utils/format';
+import { requestCurrentLocation } from '../utils/geolocation';
 import {
   buildCourierArrivedWhatsAppMessage,
   buildDirectionsUrl,
@@ -131,38 +132,31 @@ export function CourierView() {
     };
   }, [activeQueue, liveOrderId, notify, updateCourierLocation]);
 
-  const sendSingleLocation = (orderId: string) => {
-    if (!navigator.geolocation) {
-      notify('جهازك لا يدعم تحديد الموقع (GPS)', 'err');
-      return;
-    }
+  const sendSingleLocation = async (orderId: string) => {
     setSendingGpsId(orderId);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const ok = await updateCourierLocation(
-            orderId,
-            pos.coords.latitude,
-            pos.coords.longitude
-          );
-          if (ok) {
-            lastSentRef.current = {
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              ts: Date.now(),
-            };
-            notify('تم إرسال موقعك الحالي للعميل بنجاح ✓', 'ok');
-          }
-        } finally {
-          setSendingGpsId(null);
-        }
-      },
-      () => {
-        setSendingGpsId(null);
-        notify('تعذر تحديد موقعك. تأكد من تفعيل GPS.', 'err');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    try {
+      const res = await requestCurrentLocation();
+      if (!res.ok) {
+        notify(res.message, 'err');
+        return;
+      }
+      const ok = await updateCourierLocation(orderId, res.coords.lat, res.coords.lng);
+      if (ok) {
+        lastSentRef.current = {
+          lat: res.coords.lat,
+          lng: res.coords.lng,
+          ts: Date.now(),
+        };
+        notify(
+          res.usedFallback
+            ? 'تم إرسال موقعك عبر الشبكة للعميل ✓'
+            : 'تم إرسال موقعك الحالي للعميل بنجاح ✓',
+          'ok'
+        );
+      }
+    } finally {
+      setSendingGpsId(null);
+    }
   };
 
   if (!session.authReady) {

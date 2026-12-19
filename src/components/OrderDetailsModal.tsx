@@ -15,6 +15,7 @@ import {
 import { useMarket } from '../context/MarketContext';
 import type { DeliveryTimeStatus, GeoPoint } from '../types/market';
 import { fmtCurrency, fmtDate, STATUS_LABELS, VEHICLES } from '../utils/format';
+import { requestCurrentLocation } from '../utils/geolocation';
 import {
   buildOrderPlacedWhatsAppMessage,
   buildWhatsAppUrl,
@@ -94,38 +95,29 @@ export function OrderDetailsModal({
     }
   };
 
-  const handleQuickSendLocation = () => {
-    if (!navigator.geolocation) {
-      setDraftPin(order.customerLocation || null);
-      setShowPinEditor(true);
-      notify('المتصفح لا يدعم GPS — حدد موقعك على الخريطة يدوياً.', 'err');
-      return;
-    }
+  const handleQuickSendLocation = async () => {
     setQuickLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const next: GeoPoint = {
-            lat: Number(pos.coords.latitude.toFixed(6)),
-            lng: Number(pos.coords.longitude.toFixed(6)),
-          };
-          const ok = await updateOrderCustomerLocation(order.id, next);
-          if (ok) {
-            setShowPinEditor(false);
-            notify('تم إرسال موقعك الحالي للمندوب بنجاح ✓', 'ok');
-          }
-        } finally {
-          setQuickLocating(false);
-        }
-      },
-      () => {
-        setQuickLocating(false);
+    try {
+      const res = await requestCurrentLocation();
+      if (!res.ok) {
         setDraftPin(order.customerLocation || null);
         setShowPinEditor(true);
-        notify('تعذر تحديد موقعك تلقائياً — اضغط على الخريطة لتحديد الدبوس.', 'err');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
-    );
+        notify(res.message, 'err');
+        return;
+      }
+      const ok = await updateOrderCustomerLocation(order.id, res.coords);
+      if (ok) {
+        setShowPinEditor(false);
+        notify(
+          res.usedFallback
+            ? 'تم إرسال موقعك عبر الشبكة للمندوب ✓'
+            : 'تم إرسال موقعك الحالي للمندوب بنجاح ✓',
+          'ok'
+        );
+      }
+    } finally {
+      setQuickLocating(false);
+    }
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {

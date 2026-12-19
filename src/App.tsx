@@ -16,6 +16,7 @@ import { OrderDetailsModal } from './components/OrderDetailsModal';
 import { OrdersView } from './components/OrdersView';
 import { ProductOptionsModal } from './components/ProductOptionsModal';
 import { SettingsModal } from './components/SettingsModal';
+import { SplashScreen } from './components/SplashScreen';
 import { SupportBotWidget } from './components/SupportBotWidget';
 import { SupportView } from './components/SupportView';
 import { ConfirmModal, ToastContainer } from './components/ToastAndConfirm';
@@ -131,11 +132,32 @@ function MarketShell() {
   );
   const [isScrolled, setIsScrolled] = useState(false);
   const [cartBump, setCartBump] = useState(false);
+  const [minSplashDone, setMinSplashDone] = useState(false);
+  const [splashExiting, setSplashExiting] = useState(false);
+  const [splashMounted, setSplashMounted] = useState(true);
   const prevUidRef = useRef<string | null>(null);
   const prevCartCountRef = useRef<number>(cartSummary.count);
   const backStackRef = useRef<string[]>([]);
   const currentHashRef = useRef<string>(window.location.hash || '#/');
   const goingBackRef = useRef<boolean>(false);
+
+  // Brief opening intro so the Flash Vespa logo animation plays smoothly on app launch
+  useEffect(() => {
+    const t = window.setTimeout(() => setMinSplashDone(true), 1450);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (session.authReady && minSplashDone) {
+      setSplashExiting(true);
+    }
+  }, [session.authReady, minSplashDone]);
+
+  useEffect(() => {
+    if (!splashExiting) return;
+    const t = window.setTimeout(() => setSplashMounted(false), 360);
+    return () => window.clearTimeout(t);
+  }, [splashExiting]);
 
   useEffect(() => {
     if (cartSummary.count !== prevCartCountRef.current) {
@@ -259,17 +281,22 @@ function MarketShell() {
   const containerCls =
     preferences.containerWidth === 'wide' ? 'max-w-[1440px]' : 'max-w-7xl';
 
+  const splashOverlay = splashMounted ? (
+    <SplashScreen
+      overlay
+      exiting={splashExiting}
+      storeName={storeSettings.storeName}
+      subtitle={!session.authReady ? 'جاري تجهيز الحساب...' : 'جاري التحميل...'}
+    />
+  ) : null;
+
   // 1. Auth Loading Gate
   if (!session.authReady) {
     return (
-      <div className="min-h-screen bg-[#f0f2f5] dark:bg-[#0B1220] flex items-center justify-center p-6 transition-colors duration-150">
-        <div className="bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl px-8 py-6 text-center space-y-2 shadow-sm">
-          <div className="text-xl font-extrabold text-orange-600 dark:text-orange-400 font-display">
-            {storeSettings.storeName}
-          </div>
-          <div className="text-sm text-slate-500 dark:text-slate-400">جاري تجهيز الحساب...</div>
-        </div>
-      </div>
+      <SplashScreen
+        storeName={storeSettings.storeName}
+        subtitle="جاري تجهيز الحساب..."
+      />
     );
   }
 
@@ -279,9 +306,9 @@ function MarketShell() {
       <>
         <AuthView onOpenSettings={() => setSettingsOpen(true)} />
         {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-        <SupportBotWidget />
         <ConfirmModal />
         <ToastContainer />
+        {splashOverlay}
       </>
     );
   }
@@ -291,9 +318,9 @@ function MarketShell() {
     return (
       <>
         <AgentReviewView />
-        <SupportBotWidget />
         <ConfirmModal />
         <ToastContainer />
+        {splashOverlay}
       </>
     );
   }
@@ -537,6 +564,7 @@ function MarketShell() {
       <MobileBottomNav route={effectiveRoute} onOpenCart={() => setCartOpen(true)} />
       <ConfirmModal />
       <ToastContainer />
+      {splashOverlay}
     </div>
   );
 }

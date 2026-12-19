@@ -1,6 +1,6 @@
 {
   "name": "سريع ماركت | Sari3 Market",
   "description": "منصة سريع ماركت للتسوق والتوصيل من المحلات والمطاعم والحلويات المتعاقدة مع تتبع حي وإدارة متكاملة.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

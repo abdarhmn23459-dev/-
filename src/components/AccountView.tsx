@@ -15,6 +15,7 @@ import {
   User,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { requestCurrentLocation } from '../utils/geolocation';
 import { reverseGeocodeArabic } from '../utils/routing';
 
 export function AccountView({
@@ -77,36 +78,31 @@ export function AccountView({
     }
   };
 
-  const handleLocateForAddress = () => {
-    if (!navigator.geolocation) {
-      notify('المتصفح لا يدعم تحديد الموقع تلقائياً.', 'err');
-      return;
-    }
+  const handleLocateForAddress = async () => {
     setLocatingAddr(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setAddrCoords({ lat, lng });
-        try {
-          const resolved = await reverseGeocodeArabic({ lat, lng });
-          if (resolved) {
-            setAddrValue((prev) => (prev.trim().length < 8 ? resolved : prev));
-            setAddrErr('');
-            notify('تم تحديد موقعك وعنوانك بنجاح', 'ok');
-          } else {
-            notify('تم التقاط موقعك على الخريطة بنجاح', 'ok');
-          }
-        } finally {
-          setLocatingAddr(false);
-        }
-      },
-      () => {
-        setLocatingAddr(false);
-        notify('تعذر تحديد موقعك. تأكد من السماح بالوصول للموقع.', 'err');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
-    );
+    try {
+      const res = await requestCurrentLocation();
+      if (!res.ok) {
+        notify(res.message, 'err');
+        return;
+      }
+      setAddrCoords(res.coords);
+      const resolved = await reverseGeocodeArabic(res.coords);
+      if (resolved) {
+        setAddrValue((prev) => (prev.trim().length < 8 ? resolved : prev));
+        setAddrErr('');
+        notify('تم تحديد موقعك وعنوانك بنجاح ✓', 'ok');
+      } else {
+        notify(
+          res.usedFallback
+            ? 'تم التقاط موقعك عبر الشبكة بنجاح ✓'
+            : 'تم التقاط موقعك الحالي بنجاح ✓',
+          'ok'
+        );
+      }
+    } finally {
+      setLocatingAddr(false);
+    }
   };
 
   const handleAddAddress = async (e: React.FormEvent) => {
