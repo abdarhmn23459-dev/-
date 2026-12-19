@@ -48,15 +48,19 @@ export function categoryById(id: string): Category | undefined {
   return CATEGORIES.find((c) => c.id === id);
 }
 
-const SANDWICH_SIZES: ProductSizeOption[] = [
-  { id: 'sm', label: 'عادي', priceDelta: 0 },
-  { id: 'lg', label: 'دبل / كبير', priceDelta: 20 },
-];
+function buildSandwichSizes(basePrice: number): ProductSizeOption[] {
+  return [
+    { id: 'sm', label: 'عادي', price: basePrice, priceDelta: basePrice },
+    { id: 'lg', label: 'دبل / كبير', price: basePrice + 20, priceDelta: basePrice + 20 },
+  ];
+}
 
-const PIZZA_SIZES: ProductSizeOption[] = [
-  { id: 'med', label: 'وسط', priceDelta: 0 },
-  { id: 'lg', label: 'كبير', priceDelta: 35 },
-];
+function buildPizzaSizes(basePrice: number): ProductSizeOption[] {
+  return [
+    { id: 'med', label: 'وسط', price: basePrice, priceDelta: basePrice },
+    { id: 'lg', label: 'كبير', price: basePrice + 35, priceDelta: basePrice + 35 },
+  ];
+}
 
 const FOOD_EXTRAS: ProductExtraOption[] = [
   { id: 'cheese', label: 'جبنة زيادة', price: 15 },
@@ -190,10 +194,10 @@ export function createSeedDatabase(): SeedPayload {
     let extras: ProductExtraOption[] | undefined;
 
     if (sub === 'ساندويتشات' || sub === 'برجر') {
-      sizes = SANDWICH_SIZES;
+      sizes = buildSandwichSizes(r[2]);
       extras = FOOD_EXTRAS;
     } else if (sub === 'بيتزا') {
-      sizes = PIZZA_SIZES;
+      sizes = buildPizzaSizes(r[2]);
       extras = FOOD_EXTRAS.slice(0, 2);
     } else if (sub === 'شرقي' || sub === 'حلويات ساخنة') {
       extras = SWEET_EXTRAS;

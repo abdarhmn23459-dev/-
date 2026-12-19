@@ -27,7 +27,9 @@ export interface Shop {
 export interface ProductSizeOption {
   id: string;
   label: string;
-  priceDelta: number;
+  price?: number;
+  /** Legacy field retained for compatibility; treated directly as standalone price. */
+  priceDelta?: number;
 }
 
 export interface ProductExtraOption {

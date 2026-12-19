@@ -4,6 +4,7 @@ import { useMarket } from '../context/MarketContext';
 import { categoryById } from '../data/seed';
 import type { Product, Shop } from '../types/market';
 import { fmtCurrency } from '../utils/format';
+import { getProductDisplayPrice } from '../utils/pricing';
 import { SafeImage } from './ToastAndConfirm';
 
 export function ShopCard({ shop }: { shop: Shop }) {
@@ -150,6 +151,7 @@ export function ProductCard({
   const hasOptions = Boolean(
     (product.sizes && product.sizes.length > 0) || (product.extras && product.extras.length > 0)
   );
+  const displayPrice = getProductDisplayPrice(product);
   const canOrder = shop.open && product.available;
   const aspectCls =
     preferences.cardHeight === 'short'
@@ -223,8 +225,17 @@ export function ProductCard({
         )}
 
         <div className="mt-auto pt-2 sm:pt-4 flex items-center justify-between gap-1.5 sm:gap-2">
-          <strong className="text-xs sm:text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-            {fmtCurrency(product.price)}
+          <strong className="text-xs sm:text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums leading-tight">
+            {displayPrice.isStartingFrom ? (
+              <span className="inline-flex flex-col sm:flex-row sm:items-baseline sm:gap-1">
+                <span className="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  يبدأ من
+                </span>
+                <span>{fmtCurrency(displayPrice.price)}</span>
+              </span>
+            ) : (
+              fmtCurrency(displayPrice.price)
+            )}
           </strong>
 
           {!shop.open ? (

@@ -79,6 +79,13 @@ import {
   uid,
   validEgyptianPhone,
 } from '../utils/format';
+import {
+  computeUnitPrice,
+  getMinSizePrice,
+  getSizePrice,
+  hasProductSizes,
+  normalizeSizeOption,
+} from '../utils/pricing';
 import { playSound } from '../utils/sound';
 
 const KEY_CART = 'sari3_cart_v3';
@@ -1805,7 +1812,17 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
       const shop = shops.find((s) => s.id === product.shopId);
       if (!shop) continue;
 
-      const unitPrice = Math.max(0, product.price + (line.sizeDelta || 0) + (line.extrasTotal || 0));
+      const unitPrice = hasProductSizes(product)
+        ? (() => {
+            const liveSize =
+              (line.sizeId && product.sizes!.find((s) => s.id === line.sizeId)) ||
+              (line.sizeLabel && product.sizes!.find((s) => s.label === line.sizeLabel)) ||
+              undefined;
+            if (liveSize) return computeUnitPrice(product, liveSize, line.extrasTotal || 0);
+            const fallbackStandalone = Math.max(0, Number(line.sizeDelta) || 0);
+            return Math.max(0, fallbackStandalone + (line.extrasTotal || 0));
+          })()
+        : computeUnitPrice(product, undefined, line.extrasTotal || 0);
       const lineTotal = unitPrice * line.qty;
 
       let group = map.get(shop.id);
@@ -1918,7 +1935,11 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const size = options?.size || product.sizes?.[0];
+      const size = options?.size;
+      if (hasProductSizes(product) && !size) {
+        notify('يرجى اختيار الحجم المطلوب أولاً', 'err');
+        return;
+      }
       const extras = options?.extras || [];
       const note = (options?.note || '').trim().slice(0, 180);
       const addQty = Math.max(1, options?.qty || 1);
@@ -1944,7 +1965,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
             qty: addQty,
             sizeId: size?.id,
             sizeLabel: size?.label,
-            sizeDelta: size?.priceDelta || 0,
+            sizeDelta: size ? getSizePrice(size) : 0,
             extraIds: extras.map((e) => e.id),
             extraLabels: extras.map((e) => e.label),
             extrasTotal: extras.reduce((s, e) => s + e.price, 0),
@@ -2481,7 +2502,9 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
             pid: item.product.id,
             name: item.product.name,
             icon: item.product.icon,
-            basePrice: item.product.price,
+            basePrice: item.line.sizeLabel
+              ? Math.max(0, Number(item.line.sizeDelta) || item.unitPrice)
+              : item.product.price,
             unitPrice: item.unitPrice,
             qty: item.line.qty,
             shopId: g.shop.id,
@@ -2680,9 +2703,15 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
             skippedCount++;
             continue;
           }
-          const matchedSize = item.sizeLabel
-            ? prod.sizes?.find((sz) => sz.label === item.sizeLabel)
-            : prod.sizes?.[0];
+          const matchedSize = hasProductSizes(prod)
+            ? item.sizeLabel
+              ? prod.sizes!.find((sz) => sz.label === item.sizeLabel)
+              : undefined
+            : undefined;
+          if (hasProductSizes(prod) && !matchedSize) {
+            skippedCount++;
+            continue;
+          }
           const matchedExtras = (item.extraLabels || [])
             .map((lbl) => prod.extras?.find((ex) => ex.label === lbl))
             .filter((x): x is ProductExtraOption => Boolean(x));
@@ -2704,7 +2733,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
               qty: item.qty,
               sizeId: matchedSize?.id,
               sizeLabel: matchedSize?.label,
-              sizeDelta: matchedSize?.priceDelta || 0,
+              sizeDelta: matchedSize ? getSizePrice(matchedSize) : 0,
               extraIds: matchedExtras.map((e) => e.id),
               extraLabels: matchedExtras.map((e) => e.label),
               extrasTotal: matchedExtras.reduce((s, e) => s + e.price, 0),
@@ -3300,18 +3329,26 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
               notify(`صورة الصنف «${cleanName}» أكبر من الحد المسموح.`, 'err');
               return;
             }
+            const normalizedSizes =
+              item.sizes && item.sizes.length > 0
+                ? item.sizes.slice(0, 10).map(normalizeSizeOption)
+                : [];
+            const effectivePrice =
+              normalizedSizes.length > 0
+                ? getMinSizePrice(normalizedSizes)
+                : Math.min(100000, Math.max(0, Number(item.price) || 0));
             const prodPayload: Record<string, unknown> = {
               shopId: targetId,
               name: cleanName,
-              price: Math.min(100000, Math.max(0, Number(item.price) || 0)),
+              price: effectivePrice,
               sub: (item.sub.trim() || 'عام').slice(0, 60),
               desc: item.desc.trim().slice(0, 400),
               icon: (item.icon || '🍔').slice(0, 16),
               image: rawItemImg,
               available: Boolean(item.available),
             };
-            if (item.sizes && item.sizes.length > 0) {
-              prodPayload.sizes = item.sizes.slice(0, 10);
+            if (normalizedSizes.length > 0) {
+              prodPayload.sizes = normalizedSizes;
             }
             if (item.extras && item.extras.length > 0) {
               prodPayload.extras = item.extras.slice(0, 15);
@@ -3386,18 +3423,26 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         notify('صورة المنتج أكبر من الحد المسموح. يرجى إعادة رفعها عبر الزر المخصص.', 'err');
         return;
       }
+      const normalizedSizes =
+        data.sizes && data.sizes.length > 0
+          ? data.sizes.slice(0, 10).map(normalizeSizeOption)
+          : [];
+      const effectivePrice =
+        normalizedSizes.length > 0
+          ? getMinSizePrice(normalizedSizes)
+          : Math.min(100000, Math.max(0, Number(data.price) || 0));
       const payload: Record<string, unknown> = {
         shopId: data.shopId,
         name: data.name.trim().slice(0, 120),
-        price: Math.min(100000, Math.max(0, Number(data.price) || 0)),
+        price: effectivePrice,
         sub: (data.sub.trim() || 'عام').slice(0, 60),
         desc: data.desc.trim().slice(0, 400),
         icon: data.icon || '🍔',
         image: rawImg,
         available: Boolean(data.available),
       };
-      if (data.sizes && data.sizes.length > 0) {
-        payload.sizes = data.sizes.slice(0, 10);
+      if (normalizedSizes.length > 0) {
+        payload.sizes = normalizedSizes;
       }
       if (data.extras && data.extras.length > 0) {
         payload.extras = data.extras.slice(0, 15);

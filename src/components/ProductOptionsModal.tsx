@@ -3,6 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import type { Product, ProductExtraOption, ProductSizeOption } from '../types/market';
 import { fmtCurrency } from '../utils/format';
+import { computeUnitPrice, getSizePrice } from '../utils/pricing';
 import { ModalShell, SafeImage } from './ToastAndConfirm';
 
 export function ProductOptionsModal({
@@ -17,8 +18,9 @@ export function ProductOptionsModal({
 
   const sizes = product.sizes || [];
   const extras = product.extras || [];
+  const hasSizes = sizes.length > 0;
 
-  const [selectedSizeId, setSelectedSizeId] = useState<string | undefined>(sizes[0]?.id);
+  const [selectedSizeId, setSelectedSizeId] = useState<string | undefined>(undefined);
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [qty, setQty] = useState(1);
@@ -33,11 +35,12 @@ export function ProductOptionsModal({
     [extras, selectedExtraIds]
   );
 
+  const needsSizeSelection = hasSizes && !selectedSize;
+
   const unitPrice = useMemo(() => {
-    const sizeDelta = selectedSize?.priceDelta || 0;
     const extrasSum = selectedExtras.reduce((sum, e) => sum + e.price, 0);
-    return product.price + sizeDelta + extrasSum;
-  }, [product.price, selectedExtras, selectedSize]);
+    return computeUnitPrice(product, selectedSize, extrasSum);
+  }, [product, selectedExtras, selectedSize]);
 
   const toggleExtra = (id: string) => {
     setSelectedExtraIds((prev) =>
@@ -46,6 +49,7 @@ export function ProductOptionsModal({
   };
 
   const handleConfirm = () => {
+    if (needsSizeSelection) return;
     addToCart(product, {
       size: selectedSize,
       extras: selectedExtras,
@@ -83,9 +87,14 @@ export function ProductOptionsModal({
           <button
             type="button"
             onClick={handleConfirm}
-            className="flex-1 sm:flex-initial px-6 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold transition-colors tabular-nums"
+            disabled={needsSizeSelection}
+            className={`flex-1 sm:flex-initial px-6 py-2.5 rounded-xl text-sm font-bold transition-colors tabular-nums ${
+              needsSizeSelection
+                ? 'bg-slate-200 dark:bg-[#24324D] text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                : 'bg-orange-600 hover:bg-orange-700 text-white'
+            }`}
           >
-            إضافة للسلة · {fmtCurrency(unitPrice * qty)}
+            {needsSizeSelection ? 'اختر الحجم أولاً' : `إضافة للسلة · ${fmtCurrency(unitPrice * qty)}`}
           </button>
         </>
       }
@@ -104,32 +113,41 @@ export function ProductOptionsModal({
           <div>
             {shop && <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{shop.name}</div>}
             <div className="text-sm text-slate-600 dark:text-slate-300 mt-1">{product.desc || 'منتج طازج'}</div>
-            <div className="text-sm font-bold text-orange-700 dark:text-orange-400 mt-1 tabular-nums">
-              السعر الأساسي: {fmtCurrency(product.price)}
-            </div>
+            {!hasSizes && (
+              <div className="text-sm font-bold text-orange-700 dark:text-orange-400 mt-1 tabular-nums">
+                السعر: {fmtCurrency(product.price)}
+              </div>
+            )}
           </div>
         </div>
 
-        {sizes.length > 0 && (
+        {hasSizes && (
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-2">اختر الحجم</h3>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">اختر الحجم</h3>
+              {needsSizeSelection && (
+                <span className="text-xs font-bold text-orange-700 dark:text-orange-400">مطلوب</span>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2.5">
               {sizes.map((sz) => {
                 const active = sz.id === selectedSizeId;
+                const szPrice = getSizePrice(sz);
                 return (
                   <button
                     key={sz.id}
                     type="button"
                     onClick={() => setSelectedSizeId(sz.id)}
-                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
+                    aria-pressed={active}
+                    className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
                       active
                         ? 'border-orange-600 bg-orange-50 dark:bg-orange-500/15 text-orange-900 dark:text-orange-300 font-bold'
                         : 'border-slate-200 dark:border-[#24324D] hover:bg-slate-50 dark:hover:bg-[#19253D] text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <span>{sz.label}</span>
-                    <span className="text-xs tabular-nums">
-                      {sz.priceDelta > 0 ? `+${fmtCurrency(sz.priceDelta)}` : 'أساسي'}
+                    <span className="truncate">{sz.label}</span>
+                    <span className="text-xs font-bold tabular-nums shrink-0">
+                      {fmtCurrency(szPrice)}
                     </span>
                   </button>
                 );

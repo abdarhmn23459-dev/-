@@ -57,6 +57,12 @@ import {
   uid,
   VEHICLES,
 } from '../utils/format';
+import {
+  getMinSizePrice,
+  getSizePrice,
+  hasProductSizes,
+  normalizeSizeOption,
+} from '../utils/pricing';
 import { SafeImage } from './ToastAndConfirm';
 
 type AdminTab =
@@ -531,20 +537,28 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
       setSOpen(shop.open);
       const existingProds = shopProducts(shop.id);
       setSItems(
-        existingProds.map((p) => ({
-          draftKey: p.id,
-          id: p.id,
-          name: p.name,
-          price: String(p.price),
-          sub: p.sub || '',
-          desc: p.desc || '',
-          icon: p.icon || '🍔',
-          image: p.image || '',
-          available: p.available,
-          sizes: p.sizes ? [...p.sizes] : [],
-          extras: p.extras ? [...p.extras] : [],
-          showOptions: false,
-        }))
+        existingProds.map((p) => {
+          const sized = hasProductSizes(p);
+          return {
+            draftKey: p.id,
+            id: p.id,
+            name: p.name,
+            price: sized ? '' : String(p.price),
+            sub: p.sub || '',
+            desc: p.desc || '',
+            icon: p.icon || '🍔',
+            image: p.image || '',
+            available: p.available,
+            sizes: p.sizes
+              ? p.sizes.map((sz) => {
+                  const val = getSizePrice(sz);
+                  return { id: sz.id, label: sz.label, price: val, priceDelta: val };
+                })
+              : [],
+            extras: p.extras ? [...p.extras] : [],
+            showOptions: false,
+          };
+        })
       );
     } else {
       setEditShopId(null);
@@ -643,15 +657,29 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
         Boolean(item.price.trim()) ||
         Boolean(item.sub.trim()) ||
         Boolean(item.desc.trim()) ||
-        Boolean(item.image.trim());
+        Boolean(item.image.trim()) ||
+        item.sizes.length > 0;
 
       if (!hasAnyValue && !item.id) continue;
       if (!itemName) {
         notify(`أدخل اسم الصنف رقم ${i + 1} أو احذف الصف الفارغ`, 'err');
         return;
       }
-      const priceNum = parseFloat(item.price);
-      if (!(priceNum >= 0)) {
+      const cleanSizes = item.sizes.filter((s) => s.label.trim());
+      if (item.sizes.length > 0 && cleanSizes.length === 0) {
+        notify(`أدخل اسم حجم واحد على الأقل للصنف «${itemName}» أو احذف صف الحجم`, 'err');
+        return;
+      }
+      for (const sz of cleanSizes) {
+        if (typeof sz.price !== 'number' || !Number.isFinite(sz.price) || sz.price < 0) {
+          notify(`أدخل سعراً صحيحاً للحجم «${sz.label.trim()}» في «${itemName}»`, 'err');
+          return;
+        }
+      }
+      const normalizedSizes = cleanSizes.map(normalizeSizeOption);
+      const priceNum =
+        normalizedSizes.length > 0 ? getMinSizePrice(normalizedSizes) : parseFloat(item.price);
+      if (normalizedSizes.length === 0 && !(priceNum >= 0)) {
         notify(`أدخل سعراً صحيحاً للصنف «${itemName}»`, 'err');
         return;
       }
@@ -660,7 +688,6 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
         notify(`رابط صورة الصنف «${itemName}» غير صالح`, 'err');
         return;
       }
-      const cleanSizes = item.sizes.filter((s) => s.label.trim());
       const cleanExtras = item.extras.filter((x) => x.label.trim());
       parsedItems.push({
         id: item.id,
@@ -671,7 +698,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
         icon: item.icon || '🍔',
         image: itemImg,
         available: item.available,
-        sizes: cleanSizes.length > 0 ? cleanSizes : undefined,
+        sizes: normalizedSizes.length > 0 ? normalizedSizes : undefined,
         extras: cleanExtras.length > 0 ? cleanExtras : undefined,
       });
     }
@@ -703,16 +730,24 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
   // Product handlers
   const loadProductForm = (prod?: Product) => {
     if (prod) {
+      const sized = hasProductSizes(prod);
       setEditProdId(prod.id);
       setPShopId(prod.shopId);
       setPName(prod.name);
-      setPPrice(String(prod.price));
+      setPPrice(sized ? '' : String(prod.price));
       setPSub(prod.sub);
       setPDesc(prod.desc);
       setPIcon(prod.icon);
       setPImage(prod.image || '');
       setPAvail(prod.available);
-      setPSizes(prod.sizes ? [...prod.sizes] : []);
+      setPSizes(
+        prod.sizes
+          ? prod.sizes.map((sz) => {
+              const val = getSizePrice(sz);
+              return { id: sz.id, label: sz.label, price: val, priceDelta: val };
+            })
+          : []
+      );
       setPExtras(prod.extras ? [...prod.extras] : []);
     } else {
       setEditProdId(null);
@@ -756,8 +791,21 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
       notify('اسم المنتج مطلوب', 'err');
       return;
     }
-    const priceNum = parseFloat(pPrice);
-    if (!(priceNum >= 0)) {
+    const cleanSizes = pSizes.filter((s) => s.label.trim());
+    if (pSizes.length > 0 && cleanSizes.length === 0) {
+      notify('أدخل اسم حجم واحد على الأقل أو احذف صف الحجم الفارغ', 'err');
+      return;
+    }
+    for (const sz of cleanSizes) {
+      if (typeof sz.price !== 'number' || !Number.isFinite(sz.price) || sz.price < 0) {
+        notify(`أدخل سعراً صحيحاً للحجم «${sz.label.trim()}»`, 'err');
+        return;
+      }
+    }
+    const normalizedSizes = cleanSizes.map(normalizeSizeOption);
+    const priceNum =
+      normalizedSizes.length > 0 ? getMinSizePrice(normalizedSizes) : parseFloat(pPrice);
+    if (normalizedSizes.length === 0 && !(priceNum >= 0)) {
       notify('أدخل سعراً صحيحاً', 'err');
       return;
     }
@@ -767,7 +815,6 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
       return;
     }
 
-    const cleanSizes = pSizes.filter((s) => s.label.trim());
     const cleanExtras = pExtras.filter((x) => x.label.trim());
 
     saveProduct(
@@ -780,7 +827,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
         icon: pIcon,
         image: cleanImg,
         available: pAvail,
-        sizes: cleanSizes.length > 0 ? cleanSizes : undefined,
+        sizes: normalizedSizes.length > 0 ? normalizedSizes : undefined,
         extras: cleanExtras.length > 0 ? cleanExtras : undefined,
       },
       editProdId || undefined
@@ -1968,21 +2015,27 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                             }
                             className="sm:col-span-5 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                           />
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.5}
-                            placeholder="السعر (ج.م) *"
-                            value={item.price}
-                            onChange={(e) =>
-                              setSItems((prev) =>
-                                prev.map((x) =>
-                                  x.draftKey === item.draftKey ? { ...x, price: e.target.value } : x
+                          {item.sizes.length === 0 ? (
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              placeholder="السعر (ج.م) *"
+                              value={item.price}
+                              onChange={(e) =>
+                                setSItems((prev) =>
+                                  prev.map((x) =>
+                                    x.draftKey === item.draftKey ? { ...x, price: e.target.value } : x
+                                  )
                                 )
-                              )
-                            }
-                            className="sm:col-span-3 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2.5 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-                          />
+                              }
+                              className="sm:col-span-3 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2.5 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                            />
+                          ) : (
+                            <div className="sm:col-span-3 rounded-lg border border-dashed border-orange-300 dark:border-orange-500/40 bg-orange-50/70 dark:bg-orange-500/10 px-2 py-1.5 text-[10px] font-bold text-orange-800 dark:text-orange-300 flex items-center justify-center text-center">
+                              السعر من الأحجام
+                            </div>
+                          )}
                           <input
                             type="text"
                             placeholder="القسم الفرعي (مشويات...)"
@@ -2130,8 +2183,9 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                               ...x,
                                               sizes: [
                                                 ...x.sizes,
-                                                { id: uid('sz_'), label: '', priceDelta: 0 },
+                                                { id: uid('sz_'), label: '', price: undefined },
                                               ],
+                                              showOptions: true,
                                             }
                                           : x
                                       )
@@ -2147,7 +2201,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 <div key={sz.id} className="flex items-center gap-1.5">
                                   <input
                                     type="text"
-                                    placeholder="مثال: كبير"
+                                    placeholder="مثال: وسط، كبير"
                                     value={sz.label}
                                     onChange={(e) =>
                                       setSItems((prev) =>
@@ -2167,9 +2221,19 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                   />
                                   <input
                                     type="number"
-                                    placeholder="+السعر"
-                                    value={sz.priceDelta}
-                                    onChange={(e) =>
+                                    min={0}
+                                    step={0.5}
+                                    placeholder="السعر (ج.م)"
+                                    value={
+                                      typeof sz.price === 'number'
+                                        ? sz.price
+                                        : typeof sz.priceDelta === 'number'
+                                          ? sz.priceDelta
+                                          : ''
+                                    }
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const parsed = raw === '' ? undefined : Math.max(0, Number(raw));
                                       setSItems((prev) =>
                                         prev.map((x) =>
                                           x.draftKey === item.draftKey
@@ -2177,15 +2241,15 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                                 ...x,
                                                 sizes: x.sizes.map((s, si) =>
                                                   si === sIdx
-                                                    ? { ...s, priceDelta: Number(e.target.value) || 0 }
+                                                    ? { ...s, price: parsed, priceDelta: parsed }
                                                     : s
                                                 ),
                                               }
                                             : x
                                         )
-                                      )
-                                    }
-                                    className="w-20 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                                      );
+                                    }}
+                                    className="w-24 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                                   />
                                   <button
                                     type="button"
@@ -2405,38 +2469,49 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        defaultValue={prod.price}
-                        aria-label={`سعر ${prod.name}`}
-                        onBlur={(e) => {
-                          const v = parseFloat(e.target.value);
-                          if (isNaN(v) || v < 0) {
-                            e.target.value = String(prod.price);
-                            notify('أدخل سعراً صحيحاً', 'err');
-                            return;
-                          }
-                          if (v !== prod.price) {
-                            if (v === 0) {
-                              askConfirm({
-                                title: 'تأكيد السعر المجاني',
-                                message: `هل تريد فعلاً جعل سعر «${prod.name}» يساوي 0 ج.م؟`,
-                                confirmLabel: 'تأكيد السعر 0',
-                                danger: false,
-                                onConfirm: () => {
-                                  void updateProductPrice(prod.id, 0);
-                                },
-                              });
+                      {hasProductSizes(prod) ? (
+                        <button
+                          type="button"
+                          onClick={() => loadProductForm(prod)}
+                          title="اضغط لتعديل أسعار الأحجام"
+                          className="px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-[11px] font-bold text-orange-800 dark:text-orange-300 tabular-nums hover:bg-orange-100 dark:hover:bg-orange-500/25 transition-colors"
+                        >
+                          يبدأ من {fmtCurrency(getMinSizePrice(prod.sizes))} · {prod.sizes!.length} أحجام
+                        </button>
+                      ) : (
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          defaultValue={prod.price}
+                          aria-label={`سعر ${prod.name}`}
+                          onBlur={(e) => {
+                            const v = parseFloat(e.target.value);
+                            if (isNaN(v) || v < 0) {
                               e.target.value = String(prod.price);
-                            } else {
-                              updateProductPrice(prod.id, v);
+                              notify('أدخل سعراً صحيحاً', 'err');
+                              return;
                             }
-                          }
-                        }}
-                        className="w-20 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1 text-center text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-                      />
+                            if (v !== prod.price) {
+                              if (v === 0) {
+                                askConfirm({
+                                  title: 'تأكيد السعر المجاني',
+                                  message: `هل تريد فعلاً جعل سعر «${prod.name}» يساوي 0 ج.م؟`,
+                                  confirmLabel: 'تأكيد السعر 0',
+                                  danger: false,
+                                  onConfirm: () => {
+                                    void updateProductPrice(prod.id, 0);
+                                  },
+                                });
+                                e.target.value = String(prod.price);
+                              } else {
+                                updateProductPrice(prod.id, v);
+                              }
+                            }
+                          }}
+                          className="w-20 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1 text-center text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleProductAvailable(prod.id)}
@@ -2512,18 +2587,20 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">السعر (ج.م) *</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.5}
-                      value={pPrice}
-                      onChange={(e) => setPPrice(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-3 py-2 text-sm tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-                    />
-                  </div>
+                <div className={pSizes.length > 0 ? '' : 'grid grid-cols-2 gap-3'}>
+                  {pSizes.length === 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">السعر (ج.م) *</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={pPrice}
+                        onChange={(e) => setPPrice(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-3 py-2 text-sm tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">التصنيف الفرعي</label>
                     <input
@@ -2583,13 +2660,15 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                 </div>
 
                 {/* Sizes Builder */}
-                <div className="space-y-2">
+                <div className="space-y-2 rounded-xl border border-slate-200 dark:border-[#24324D] p-3 bg-slate-50/70 dark:bg-[#0F1729]">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">الأحجام (اختياري)</span>
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      الأحجام والأسعار (اختياري)
+                    </span>
                     <button
                       type="button"
                       onClick={() =>
-                        setPSizes((prev) => [...prev, { id: uid('sz_'), label: '', priceDelta: 0 }])
+                        setPSizes((prev) => [...prev, { id: uid('sz_'), label: '', price: undefined }])
                       }
                       className="inline-flex items-center gap-1 text-xs font-bold text-orange-700 dark:text-orange-300"
                     >
@@ -2597,11 +2676,16 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                       إضافة حجم
                     </button>
                   </div>
+                  {pSizes.length > 0 && (
+                    <p className="text-[11px] text-orange-800 dark:text-orange-300 bg-orange-50 dark:bg-orange-500/10 border border-orange-200/80 dark:border-orange-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
+                      أدخل السعر النهائي لكل حجم مباشرة؛ يُخفى السعر المنفرد تلقائياً ويظهر للعميل «يبدأ من أقل سعر».
+                    </p>
+                  )}
                   {pSizes.map((sz, idx) => (
                     <div key={sz.id} className="flex items-center gap-2">
                       <input
                         type="text"
-                        placeholder="مثال: كبير"
+                        placeholder="مثال: وسط، كبير"
                         value={sz.label}
                         onChange={(e) =>
                           setPSizes((prev) =>
@@ -2612,16 +2696,26 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                       />
                       <input
                         type="number"
-                        placeholder="+السعر"
-                        value={sz.priceDelta}
-                        onChange={(e) =>
+                        min={0}
+                        step={0.5}
+                        placeholder="السعر (ج.م)"
+                        value={
+                          typeof sz.price === 'number'
+                            ? sz.price
+                            : typeof sz.priceDelta === 'number'
+                              ? sz.priceDelta
+                              : ''
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const parsed = raw === '' ? undefined : Math.max(0, Number(raw));
                           setPSizes((prev) =>
                             prev.map((x, i) =>
-                              i === idx ? { ...x, priceDelta: Number(e.target.value) || 0 } : x
+                              i === idx ? { ...x, price: parsed, priceDelta: parsed } : x
                             )
-                          )
-                        }
-                        className="w-20 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                          );
+                        }}
+                        className="w-24 rounded-lg border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] px-2 py-1.5 text-xs tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                       />
                       <button
                         type="button"
