@@ -1,4 +1,14 @@
 import type { Order } from '../types/market';
+import {
+  type CsvExportOptions,
+  type CustomerExportRow,
+  downloadCustomerCsv,
+  downloadCustomerExcel,
+  downloadOrdersExcel,
+  escapeCsvCell,
+  normalizePhoneText,
+  UNAVAILABLE_LABEL,
+} from './customerDataEngine';
 
 export const STATUS_LABELS: Record<number, string> = {
   [-1]: 'ملغي',
@@ -45,6 +55,19 @@ export function fmtTime(iso: string | null | undefined): string {
     return new Date(iso).toLocaleTimeString('ar-EG-u-nu-latn', {
       hour: '2-digit',
       minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function fmtDateOnly(iso: string | null | undefined): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
     });
   } catch {
     return '';
@@ -161,50 +184,94 @@ export async function compressImageFile(
   throw new Error('تعذر تجهيز الصورة ضمن الحجم المسموح مع الحفاظ على جودتها. جرّب صورة أصغر قليلاً.');
 }
 
-export function exportOrdersToCsv(orders: Order[]): void {
+const DEFAULT_PAYMENT_LABELS: Record<string, string> = {
+  cash: 'الدفع نقداً عند الاستلام',
+  vodafone_cash: 'فودافون كاش',
+  instapay: 'إنستاباي (InstaPay)',
+};
+
+export function exportOrdersToExcel(
+  orders: Order[],
+  paymentLabels: Record<string, string> = DEFAULT_PAYMENT_LABELS
+): void {
+  downloadOrdersExcel(orders, {
+    statusLabels: STATUS_LABELS,
+    paymentLabels,
+    fmtDateOnly,
+    fmtTimeOnly: fmtTime,
+  });
+}
+
+export function exportOrdersToCsv(
+  orders: Order[],
+  paymentLabels: Record<string, string> = DEFAULT_PAYMENT_LABELS
+): void {
   const header = [
-    'رقم الطلب',
-    'العميل',
-    'الهاتف',
+    'رقم الفاتورة / الطلب',
+    'اسم العميل',
+    'رقم الهاتف',
+    'رقم واتساب',
     'العنوان',
-    'المندوب',
-    'المنتجات',
+    'المحل / المتجر',
+    'ملخص الطلبات',
+    'عدد القطع',
+    'المجموع الفرعي',
     'الخصم',
-    'التوصيل',
-    'الإجمالي',
-    'الحالة',
-    'الملاحظات',
-    'التاريخ',
+    'كود الكوبون',
+    'رسوم التوصيل',
+    'الإجمالي النهائي',
+    'طريقة الدفع',
+    'حالة الطلب',
+    'اسم المندوب',
+    'ملاحظات الطلب',
+    'سبب الإلغاء',
+    'تاريخ الطلب',
+    'وقت الطلب',
   ];
-  const lines = [header.join(',')];
+  const protectPhone = (raw: string | undefined) => {
+    const clean = normalizePhoneText(raw || '');
+    if (!clean) return UNAVAILABLE_LABEL;
+    return /^(\+?\d[\d\s-]*)$/.test(clean) ? `="${clean}"` : clean;
+  };
+  const lines = [header.map((h) => escapeCsvCell(h, ',')).join(',')];
   for (const o of orders) {
-    const itemsText = o.items
+    const shops = [...new Set((o.items || []).map((i) => i.shopName?.trim()).filter(Boolean))].join(' | ');
+    const itemsText = (o.items || [])
       .map((i) => {
         const opts = [i.sizeLabel, ...(i.extraLabels || [])].filter(Boolean).join('+');
         return `${i.name}${opts ? ` (${opts})` : ''} x${i.qty}`;
       })
       .join(' | ');
+    const totalQty = (o.items || []).reduce((acc, i) => acc + Number(i.qty || 0), 0);
     lines.push(
       [
-        o.no,
-        o.customer,
-        o.phone,
-        o.address.replace(/[\r\n,]+/g, ' '),
-        o.courierName,
-        itemsText.replace(/[\r\n,]+/g, ' '),
-        o.discount || 0,
-        o.delivery || 0,
-        o.total,
-        STATUS_LABELS[o.status] ?? 'غير معروف',
-        (o.orderNote || '').replace(/[\r\n,]+/g, ' '),
-        fmtDate(o.createdAt),
+        o.no || UNAVAILABLE_LABEL,
+        o.customer || UNAVAILABLE_LABEL,
+        protectPhone(o.phone),
+        protectPhone(o.whatsappPhone),
+        (o.address || '').trim() || UNAVAILABLE_LABEL,
+        shops || UNAVAILABLE_LABEL,
+        itemsText || UNAVAILABLE_LABEL,
+        totalQty,
+        Number(o.subtotal || 0),
+        Number(o.discount || 0),
+        (o.couponCode || '').trim() || UNAVAILABLE_LABEL,
+        Number(o.delivery || 0),
+        Number(o.total || 0),
+        paymentLabels[o.paymentMethod || 'cash'] || UNAVAILABLE_LABEL,
+        STATUS_LABELS[o.status] ?? UNAVAILABLE_LABEL,
+        (o.courierName || '').trim() || UNAVAILABLE_LABEL,
+        (o.orderNote || '').trim() || UNAVAILABLE_LABEL,
+        (o.cancelReason || '').trim() || UNAVAILABLE_LABEL,
+        fmtDateOnly(o.createdAt) || UNAVAILABLE_LABEL,
+        fmtTime(o.createdAt) || UNAVAILABLE_LABEL,
       ]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .map((v) => escapeCsvCell(String(v), ','))
         .join(',')
     );
   }
 
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], {
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
     type: 'text/csv;charset=utf-8;',
   });
   const url = URL.createObjectURL(blob);
@@ -217,76 +284,66 @@ export function exportOrdersToCsv(orders: Order[]): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function exportCustomersToCsv(
-  customers: Array<{
-    name: string;
-    phone: string;
-    email: string;
-    roleLabel?: string;
-    addresses: Array<{ label: string; address: string }>;
-    ordersCount: number;
-    deliveredCount?: number;
-    totalSpent?: number;
-    paymentMethods?: string[];
-    orderNotes?: string[];
-    reviewsSummary?: string[];
-    createdAt: string;
-    lastOrderAt?: string;
-  }>
-): void {
-  const header = [
-    'اسم العميل',
-    'نوع الحساب',
-    'رقم الهاتف',
-    'البريد الإلكتروني',
-    'العناوين المحفوظة',
-    'عدد الطلبات',
-    'الطلبات المكتملة',
-    'إجمالي المشتريات',
-    'طرق الدفع المستخدمة',
-    'ملاحظات الطلبات',
-    'التقييمات والتعليقات',
-    'آخر طلب',
-    'تاريخ التسجيل',
-  ];
-  const lines = [header.join(',')];
-  for (const c of customers) {
-    const addrText = c.addresses.map((a) => `${a.label}: ${a.address}`).join(' | ') || '—';
-    const payText = (c.paymentMethods || []).join(' | ') || '—';
-    const notesText = (c.orderNotes || []).join(' | ') || '—';
-    const revText = (c.reviewsSummary || []).join(' | ') || '—';
-    lines.push(
-      [
-        c.name,
-        c.roleLabel || 'عميل',
-        c.phone || '—',
-        c.email || '—',
-        addrText.replace(/[\r\n,]+/g, ' '),
-        c.ordersCount,
-        c.deliveredCount ?? 0,
-        c.totalSpent ?? 0,
-        payText.replace(/[\r\n,]+/g, ' '),
-        notesText.replace(/[\r\n,]+/g, ' '),
-        revText.replace(/[\r\n,]+/g, ' '),
-        c.lastOrderAt ? fmtDate(c.lastOrderAt) : '—',
-        fmtDate(c.createdAt),
-      ]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-        .join(',')
-    );
-  }
+type CustomerExportInput = Array<{
+  name: string;
+  phone: string;
+  email: string;
+  roleLabel?: string;
+  addresses: Array<{ label: string; address: string }>;
+  ordersCount: number;
+  deliveredCount?: number;
+  totalSpent?: number;
+  paymentMethods?: string[];
+  orderNotes?: string[];
+  reviewsSummary?: string[];
+  createdAt: string;
+  lastOrderAt?: string;
+  mostOrderedItem?: string;
+}>;
 
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], {
-    type: 'text/csv;charset=utf-8;',
+function mapCustomersTo11ColRows(customers: CustomerExportInput): CustomerExportRow[] {
+  return customers.map((c) => {
+    const addrText = (c.addresses || [])
+      .map((a) => `${a.label ? `${a.label}: ` : ''}${a.address}`.trim())
+      .filter(Boolean)
+      .join(' | ');
+    return {
+      customer_name: c.name || '',
+      phone_number: c.phone || '',
+      email: c.email || '',
+      saved_address: addrText,
+      orders_count: c.ordersCount > 0 ? String(c.ordersCount) : '',
+      total_purchases:
+        typeof c.totalSpent === 'number' && c.totalSpent > 0 ? String(Number(c.totalSpent.toFixed(2))) : '',
+      payment_method: (c.paymentMethods || []).filter(Boolean).join(' | '),
+      order_notes: (c.orderNotes || []).filter(Boolean).join(' | '),
+      ratings_comments: (c.reviewsSummary || []).filter(Boolean).join(' | '),
+      registration_date: c.createdAt ? fmtDate(c.createdAt) : '',
+      most_ordered_item: c.mostOrderedItem || '',
+    };
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `sari3-customers-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function exportCustomersToCsv(
+  customers: CustomerExportInput,
+  options?: CsvExportOptions
+): void {
+  downloadCustomerCsv(mapCustomersTo11ColRows(customers), {
+    delimiter: options?.delimiter ?? ',',
+    missingMode: options?.missingMode ?? 'unavailable',
+    headerStyle: options?.headerStyle ?? 'ar',
+    protectPhoneLeadingZero: options?.protectPhoneLeadingZero ?? true,
+  });
+}
+
+export function exportCustomersToExcel(
+  customers: CustomerExportInput,
+  options?: Omit<CsvExportOptions, 'delimiter' | 'protectPhoneLeadingZero'>
+): void {
+  downloadCustomerExcel(mapCustomersTo11ColRows(customers), {
+    missingMode: options?.missingMode ?? 'unavailable',
+    headerStyle: options?.headerStyle ?? 'ar',
+  });
 }
 
 export function buildCartLineKey(

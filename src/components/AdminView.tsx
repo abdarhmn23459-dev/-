@@ -8,6 +8,7 @@ import {
   Crown,
   Database,
   Download,
+  FileSpreadsheet,
   Headphones,
   Image as ImageIcon,
   Lock,
@@ -32,6 +33,8 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { AdminSupportTab } from './AdminSupportTab';
+import { CustomerDataProcessorModal } from './CustomerDataProcessorModal';
+import { buildLiveCustomerExportRows } from '../utils/customerDataEngine';
 import { PAYMENT_METHOD_LABELS, PaymentMethodBadge } from './PaymentLogos';
 import { CATEGORIES, categoryById, PRODUCT_ICONS } from '../data/seed';
 import type {
@@ -50,7 +53,9 @@ import {
   compressImageFile,
   COURIER_STATUS_LABELS,
   exportCustomersToCsv,
+  exportCustomersToExcel,
   exportOrdersToCsv,
+  exportOrdersToExcel,
   fmtCurrency,
   fmtDate,
   STATUS_LABELS,
@@ -135,6 +140,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'active' | 'done' | 'cancelled'>('all');
   const [custSearch, setCustSearch] = useState('');
   const [custRoleFilter, setCustRoleFilter] = useState<'customer' | 'agent' | 'all'>('customer');
+  const [dataProcessorOpen, setDataProcessorOpen] = useState(false);
 
   // Shop form state
   interface ShopItemDraft {
@@ -334,6 +340,9 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
         paymentMethods: string[];
         orderNotes: string[];
         lastOrderAt: string;
+        itemCounts: Map<string, number>;
+        itemLabels: Map<string, string>;
+        mostOrderedItem: string;
         reviews: Array<{
           id: string;
           shopName: string;
@@ -358,6 +367,9 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
           paymentMethods: [],
           orderNotes: [],
           lastOrderAt: '',
+          itemCounts: new Map(),
+          itemLabels: new Map(),
+          mostOrderedItem: '',
           reviews: [],
         };
         map.set(uidVal, entry);
@@ -370,7 +382,18 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
       const entry = ensure(o.customerId);
       entry.ordersCount += 1;
       if (o.status === 3) entry.deliveredCount += 1;
-      if (o.status !== -1) entry.totalSpent += Number(o.total || 0);
+      if (o.status !== -1) {
+        entry.totalSpent += Number(o.total || 0);
+        for (const item of o.items || []) {
+          const label = (item.name || '').trim();
+          if (!label) continue;
+          const key = label.toLowerCase();
+          const qty = Number(item.qty);
+          const weight = Number.isFinite(qty) && qty > 0 ? qty : 1;
+          entry.itemCounts.set(key, (entry.itemCounts.get(key) || 0) + weight);
+          if (!entry.itemLabels.has(key)) entry.itemLabels.set(key, label);
+        }
+      }
       const payLabel = PAYMENT_METHOD_LABELS[o.paymentMethod || 'cash'];
       if (payLabel && !entry.paymentMethods.includes(payLabel)) {
         entry.paymentMethods.push(payLabel);
@@ -411,6 +434,15 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
 
     for (const entry of map.values()) {
       entry.reviews.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      let topKey = '';
+      let topQty = 0;
+      for (const [k, qty] of entry.itemCounts.entries()) {
+        if (qty > topQty) {
+          topQty = qty;
+          topKey = k;
+        }
+      }
+      entry.mostOrderedItem = topKey ? entry.itemLabels.get(topKey) || '' : '';
     }
 
     return map;
@@ -1195,21 +1227,38 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  if (!db.orders.length) {
+                  const list = filteredOrders.length ? filteredOrders : db.orders;
+                  if (!list.length) {
                     notify('لا توجد طلبات لتصديرها', 'err');
                     return;
                   }
-                  exportOrdersToCsv(filteredOrders.length ? filteredOrders : db.orders);
-                  notify('تم تصدير الطلبات لملف CSV بنجاح', 'ok');
+                  exportOrdersToExcel(list, PAYMENT_METHOD_LABELS);
+                  notify('تم تصدير الطلبات إلى Excel (.xlsx) بأعمدة منفصلة (ورقتان: الطلبات + تفاصيل الأصناف)', 'ok');
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
               >
+                <FileSpreadsheet className="w-4 h-4" />
+                تصدير Excel (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = filteredOrders.length ? filteredOrders : db.orders;
+                  if (!list.length) {
+                    notify('لا توجد طلبات لتصديرها', 'err');
+                    return;
+                  }
+                  exportOrdersToCsv(list, PAYMENT_METHOD_LABELS);
+                  notify('تم تصدير الطلبات لملف CSV بأعمدة منفصلة', 'ok');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-800 dark:text-slate-100 text-xs font-bold hover:bg-slate-50 dark:hover:bg-[#1E2C48]"
+              >
                 <Download className="w-4 h-4" />
-                تصدير CSV
+                CSV
               </button>
               {session.isOwner && db.orders.length > 0 && (
                 <button
@@ -1335,7 +1384,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                 سجل بيانات العملاء الشامل
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                جميع البيانات التي يسجلها أو يكتبها العميل مجمعة في أعمدة منفصلة: الاسم، الهاتف، البريد، العناوين، الطلبات، المشتريات، الدفع، الملاحظات، التقييمات والتاريخ.
+                جميع البيانات في 11 عموداً منفصلاً: الاسم، الهاتف، البريد، العنوان، الطلبات، المشتريات، الدفع، الملاحظات، التقييمات، تاريخ التسجيل، والأوردر الأكثر طلباً.
               </p>
             </div>
 
@@ -1350,6 +1399,59 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                   className="w-full rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] pr-9 pl-3 py-2 text-sm focus:border-orange-600 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setDataProcessorOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-orange-600 dark:hover:bg-orange-700 text-white text-xs font-bold"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                معالجة Excel / CSV / نص
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = filteredCustomers.length ? filteredCustomers : roleFilteredUsers;
+                  if (!list.length) {
+                    notify('لا توجد بيانات مسجلة لتصديرها بعد', 'err');
+                    return;
+                  }
+                  const roleLabelMap: Record<string, string> = {
+                    customer: 'عميل',
+                    agent: 'مندوب',
+                    admin: 'مشرف',
+                  };
+                  exportCustomersToExcel(
+                    list.map((c) => {
+                      const stats = customerDataByUid.get(c.uid);
+                      return {
+                        name: c.name,
+                        roleLabel: roleLabelMap[c.role] || c.role,
+                        phone: c.phone,
+                        email: c.email,
+                        addresses: c.addresses,
+                        ordersCount: stats?.ordersCount || 0,
+                        deliveredCount: stats?.deliveredCount || 0,
+                        totalSpent: stats?.totalSpent || 0,
+                        paymentMethods: stats?.paymentMethods || [],
+                        orderNotes: stats?.orderNotes || [],
+                        reviewsSummary:
+                          stats?.reviews.map(
+                            (r) =>
+                              `${r.shopName} (${r.rating}/5)${r.comment ? `: ${r.comment}` : ''}`
+                          ) || [],
+                        lastOrderAt: stats?.lastOrderAt || undefined,
+                        createdAt: c.createdAt,
+                        mostOrderedItem: stats?.mostOrderedItem || '',
+                      };
+                    })
+                  );
+                  notify('تم تصدير ملف Excel (.xlsx) بـ 11 عموداً منفصلاً بنجاح', 'ok');
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                تصدير Excel (.xlsx)
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1384,15 +1486,16 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                           ) || [],
                         lastOrderAt: stats?.lastOrderAt || undefined,
                         createdAt: c.createdAt,
+                        mostOrderedItem: stats?.mostOrderedItem || '',
                       };
                     })
                   );
-                  notify('تم تصدير جميع أعمدة بيانات العملاء بصيغة CSV بنجاح', 'ok');
+                  notify('تم تصدير ملف CSV (11 عموداً)', 'ok');
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#2A3A58] bg-white dark:bg-[#19253D] text-slate-800 dark:text-slate-100 text-xs font-bold hover:bg-slate-50 dark:hover:bg-[#1E2C48]"
               >
                 <Download className="w-4 h-4" />
-                تصدير الجدول CSV
+                CSV
               </button>
             </div>
           </div>
@@ -1442,19 +1545,20 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
           ) : (
             <div className="bg-white dark:bg-[#131D31] border border-slate-200 dark:border-[#24324D] rounded-2xl overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs sm:text-sm border-collapse min-w-[1180px]">
+                <table className="w-full text-right text-xs sm:text-sm border-collapse min-w-[1320px]">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-[#0F1729] border-b border-slate-200 dark:border-[#24324D] text-xs font-extrabold text-slate-700 dark:text-slate-200">
                       <th className="py-3 px-3.5 whitespace-nowrap">اسم العميل</th>
                       <th className="py-3 px-3.5 whitespace-nowrap">رقم الهاتف</th>
                       <th className="py-3 px-3.5 whitespace-nowrap">البريد الإلكتروني</th>
-                      <th className="py-3 px-3.5 min-w-[190px]">العناوين المحفوظة</th>
+                      <th className="py-3 px-3.5 min-w-[190px]">العنوان المحفوظ</th>
                       <th className="py-3 px-3.5 whitespace-nowrap">عدد الطلبات</th>
                       <th className="py-3 px-3.5 whitespace-nowrap">إجمالي المشتريات</th>
-                      <th className="py-3 px-3.5 whitespace-nowrap">طرق الدفع</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">طريقة الدفع</th>
                       <th className="py-3 px-3.5 min-w-[170px]">ملاحظات الطلبات</th>
-                      <th className="py-3 px-3.5 min-w-[210px]">التقييمات والتعليقات</th>
+                      <th className="py-3 px-3.5 min-w-[210px]">التقييمات / التعليقات</th>
                       <th className="py-3 px-3.5 whitespace-nowrap">تاريخ التسجيل</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">الأوردر الأكثر طلباً</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]">
@@ -1466,10 +1570,11 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                       const paymentMethods = stats?.paymentMethods || [];
                       const orderNotes = stats?.orderNotes || [];
                       const custReviews = stats?.reviews || [];
+                      const mostOrderedItem = stats?.mostOrderedItem || '';
                       return (
                         <tr key={c.uid} className="hover:bg-slate-50/70 dark:hover:bg-[#19253D]/60 align-top">
                           <td className="py-3 px-3.5 whitespace-nowrap">
-                            <div className="font-extrabold text-slate-900 dark:text-slate-100">{c.name || 'عميل'}</div>
+                            <div className="font-extrabold text-slate-900 dark:text-slate-100">{c.name || 'غير متوفر'}</div>
                             {custRoleFilter === 'all' && (
                               <span
                                 className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md ${
@@ -1498,12 +1603,12 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 <span>{c.phone}</span>
                               </a>
                             ) : (
-                              <span className="text-xs text-slate-400">—</span>
+                              <span className="text-xs text-slate-400">غير متوفر</span>
                             )}
                           </td>
                           <td className="py-3 px-3.5 whitespace-nowrap text-xs">
-                            <span dir="ltr" className="text-slate-600 dark:text-slate-300">
-                              {c.email || '—'}
+                            <span dir="ltr" className={c.email ? 'text-slate-600 dark:text-slate-300' : 'text-slate-400'}>
+                              {c.email || 'غير متوفر'}
                             </span>
                           </td>
                           <td className="py-3 px-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-1 max-w-[240px]">
@@ -1515,11 +1620,13 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 </div>
                               ))
                             ) : (
-                              <span className="text-slate-400">لم يُضف عنواناً</span>
+                              <span className="text-slate-400">غير متوفر</span>
                             )}
                           </td>
                           <td className="py-3 px-3.5 whitespace-nowrap tabular-nums text-xs">
-                            <div className="font-extrabold text-slate-900 dark:text-slate-100">{ordersCount} طلب</div>
+                            <div className="font-extrabold text-slate-900 dark:text-slate-100">
+                              {ordersCount > 0 ? `${ordersCount} طلب` : 'غير متوفر'}
+                            </div>
                             {deliveredCount > 0 && (
                               <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
                                 {deliveredCount} مكتمل
@@ -1527,7 +1634,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                             )}
                           </td>
                           <td className="py-3 px-3.5 whitespace-nowrap tabular-nums text-xs font-extrabold text-slate-900 dark:text-slate-100">
-                            {totalSpent > 0 ? fmtCurrency(totalSpent) : '—'}
+                            {totalSpent > 0 ? fmtCurrency(totalSpent) : <span className="font-normal text-slate-400">غير متوفر</span>}
                           </td>
                           <td className="py-3 px-3.5 text-xs">
                             {paymentMethods.length > 0 ? (
@@ -1542,7 +1649,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 ))}
                               </div>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-400">غير متوفر</span>
                             )}
                           </td>
                           <td className="py-3 px-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-1 max-w-[220px]">
@@ -1553,7 +1660,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 </div>
                               ))
                             ) : (
-                              <span className="text-slate-400">لا توجد ملاحظات</span>
+                              <span className="text-slate-400">غير متوفر</span>
                             )}
                             {orderNotes.length > 3 && (
                               <div className="text-[10px] text-slate-400">
@@ -1614,7 +1721,7 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                                 </div>
                               ))
                             ) : (
-                              <span className="text-slate-400">لا توجد تقييمات</span>
+                              <span className="text-slate-400">غير متوفر</span>
                             )}
                             {custReviews.length > 3 && (
                               <div className="text-[10px] text-slate-400">
@@ -1623,11 +1730,20 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
                             )}
                           </td>
                           <td className="py-3 px-3.5 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                            <div>{fmtDate(c.createdAt)}</div>
+                            <div>{c.createdAt ? fmtDate(c.createdAt) : 'غير متوفر'}</div>
                             {stats?.lastOrderAt && (
                               <div className="text-[10px] text-slate-400 mt-0.5">
                                 آخر طلب: {fmtDate(stats.lastOrderAt)}
                               </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3.5 whitespace-nowrap text-xs">
+                            {mostOrderedItem ? (
+                              <span className="inline-block px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-500/15 border border-orange-100 dark:border-orange-500/25 text-orange-800 dark:text-orange-300 font-bold">
+                                {mostOrderedItem}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">غير متوفر</span>
                             )}
                           </td>
                         </tr>
@@ -3621,6 +3737,22 @@ export function AdminView({ onTrackOrder }: { onTrackOrder: (orderId: string) =>
           onGoSettings={session.isOwner ? () => setTab('settings') : undefined}
         />
       )}
+
+      <CustomerDataProcessorModal
+        open={dataProcessorOpen}
+        onClose={() => setDataProcessorOpen(false)}
+        liveCustomersCount={(filteredCustomers.length ? filteredCustomers : roleFilteredUsers).length}
+        onLoadLiveCustomers={() =>
+          buildLiveCustomerExportRows(
+            filteredCustomers.length ? filteredCustomers : roleFilteredUsers,
+            db.orders,
+            db.reviews,
+            db.shops,
+            PAYMENT_METHOD_LABELS
+          )
+        }
+        notify={notify}
+      />
     </div>
   );
 }

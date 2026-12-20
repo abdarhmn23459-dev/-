@@ -280,6 +280,7 @@ interface MarketContextValue {
       extras?: ProductExtraOption[];
       note?: string;
       qty?: number;
+      silent?: boolean;
     }
   ) => void;
   changeCartQty: (lineKey: string, delta: number) => void;
@@ -1916,6 +1917,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         extras?: ProductExtraOption[];
         note?: string;
         qty?: number;
+        silent?: boolean;
       }
     ) => {
       const shop = shops.find((s) => s.id === product.shopId);
@@ -1966,8 +1968,10 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
           },
         ];
       });
-      notify(`أُضيف «${product.name}» إلى السلة`, 'ok');
-      playSound('cart', preferences.soundVolume, preferences.soundEnabled);
+      if (!options?.silent) {
+        notify(`أُضيف «${product.name}» إلى السلة`, 'ok');
+        playSound('cart', preferences.soundVolume, preferences.soundEnabled);
+      }
     },
     [notify, preferences.soundEnabled, preferences.soundVolume, shops]
   );
